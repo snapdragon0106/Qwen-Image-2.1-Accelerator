@@ -2,6 +2,7 @@
 
 import argparse
 from importlib.metadata import version
+import math
 import os
 from pathlib import Path
 import socket
@@ -32,9 +33,22 @@ def resolve(requested, detected, backend):
     return backend if detected == "rocm" else "portable"
 
 
-def command(comfy, port, *, radeon, stock=False, browser=True, output=None, run_dir=None, cpu=False):
+def command(
+    comfy,
+    port,
+    *,
+    radeon,
+    stock=False,
+    browser=True,
+    output=None,
+    run_dir=None,
+    cpu=False,
+    reserve_vram=None,
+):
     if not 1 <= port <= 65535:
         raise ValueError("ポート番号が範囲外です")
+    if reserve_vram is not None and (cpu or not math.isfinite(reserve_vram) or reserve_vram < 0):
+        raise ValueError("--reserve-vram requires a GPU and a non-negative finite GiB value")
     cmd = [
         sys.executable,
         "-s",
@@ -56,10 +70,12 @@ def command(comfy, port, *, radeon, stock=False, browser=True, output=None, run_
                 "--use-pytorch-cross-attention",
                 "--disable-pinned-memory",
                 "--disable-async-offload",
-                "--reserve-vram",
-                "1.5",
             ]
         )
+        if reserve_vram is None:
+            reserve_vram = 1.5
+    if reserve_vram is not None:
+        cmd.extend(["--reserve-vram", str(reserve_vram)])
     if output is not None:
         cmd.extend(["--output-directory", str(output)])
     if run_dir is not None:
@@ -112,6 +128,7 @@ def main():
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--port", type=int, default=8188)
+    parser.add_argument("--reserve-vram", type=float, help="GiB to reserve for other applications")
     parser.add_argument("--backend", choices=("auto", "hip", "portable"), default="auto")
     parser.add_argument("--radeon", action="store_true")
     parser.add_argument("--cpu", action="store_true")
@@ -153,6 +170,7 @@ def main():
         browser=not args.no_browser,
         output=args.output.resolve() if args.output else None,
         cpu=detected == "cpu",
+        reserve_vram=args.reserve_vram,
     )
     env = environment(args.backend)
     if args.keep_negative:

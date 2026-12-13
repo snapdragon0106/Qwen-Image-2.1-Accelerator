@@ -17,7 +17,7 @@ python launch.py --device cuda --probe
 python launch.py --device xpu --probe
 ```
 
-Run the first command for auto detection or choose one matching your GPU. The probe checks 257 synthetic blocks for each of Q4_K and Q6_K at three output precisions against a CPU reference. It returns a nonzero status on mismatch. This does not measure generation speed or validate your model.
+Run the first command for auto detection or choose one matching your GPU. The probe checks synthetic Q4_K, Q6_K, Q8_0 and BF16 data at three output precisions against a CPU reference. It returns a nonzero status on mismatch. This does not measure generation speed or validate your model.
 
 The requested runtime is a guard. A mismatch stops startup. PyTorch exposes ROCm under torch.cuda, so the launcher checks the HIP build flag as well. XPU takes priority when both APIs are visible. Use a separate environment per vendor. DirectML is outside this path. CPU-only generation requires an explicit CPU flag.
 
@@ -48,3 +48,12 @@ python tools/benchmark.py --comfy ../ComfyUI --workflows workflows --out metrics
 Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and `cpu`. Choose float16, bfloat16 or float32 to match the workflow. The [benchmark guide](BENCHMARKS.md) explains how to supply an input and compare RGB pixels. The GPU portable path splits large weight tensors into tiles of up to 32,768 blocks to bound temporary allocations. Full output and verification buffers still need memory. If a live comparison fails, the affected operation returns to the original GGUF path. Decoder checks do not guarantee end-to-end equivalence on a different GPU.
 
 [Report results](https://github.com/snapdragon0106/qwen-image-21-radeon/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
+
+## GGUF memory controls
+
+The automatic weight budget is scoped to one sampling call on the verified Windows gfx1200 layout path with about 16 GiB of VRAM. It applies to compatible GGUF denoisers of at least 6 GiB on direct CFG 1 graphs. It uses the largest adapter memory counter on single-GPU ROCm setups and discounts PyTorch's reserved pool. This estimate can change as applications start or stop. Without a usable counter, the profile limits resident weights to 8.5 GiB. The loader can choose less.
+
+- Set `Q21_RESIDENT_GIB=0` before launch to remove the additional weight limit. The default is `auto`. A positive value sets a per-denoiser budget in GiB on compatible CPU-offload patchers. Activations, caches, transfer buffers, CLIP and the VAE require additional space. This setting does not guarantee that a workflow will fit.
+- Use `--reserve-vram 3` to set ComfyUI's general reserve to 3 GiB. The Radeon launcher still defaults to 1.5 GiB.
+- Run `tools/check_weights.py` with `--all` to check every supported two-dimensional weight matrix against the installed ComfyUI-GGUF. The BF16 path uses a read-only view of the stored bits during inference. It does not recover information lost in a quantized checkpoint.
+- For timing, keep the graph, seed, sampler, text encoder, VAE and input image fixed. Pass `--uncached --reserve-vram 3` to `tools/benchmark.py` to reproduce the cache and reserve settings used in the precision tests. Compare RGB equality only within one model and one workflow.

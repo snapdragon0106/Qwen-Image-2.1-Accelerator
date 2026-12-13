@@ -17,7 +17,8 @@ class TransposeTests(unittest.TestCase):
 
     def test_grid_and_stride(self):
         with patch("torch.cuda.device"), patch("torch.cuda.current_stream"):
-            for kind, size in BLOCK_BYTES.items():
+            for kind in ("Q4_K", "Q6_K"):
+                size = BLOCK_BYTES[kind]
                 data = torch.empty(64 * 3 * size, dtype=torch.uint8)
                 result = self.decoder.decode_transposed(data, kind, (64, 768), torch.bfloat16)
                 self.assertEqual(result.shape, (64, 768))
@@ -44,7 +45,8 @@ class TransposeTests(unittest.TestCase):
         device = torch.device("cuda", torch.cuda.current_device())
         decoder = HipDecoder(device)
         generator = torch.Generator().manual_seed(152)
-        for kind, size in BLOCK_BYTES.items():
+        for kind in ("Q4_K", "Q6_K"):
+            size = BLOCK_BYTES[kind]
             data = torch.randint(256, (64 * 3, size), dtype=torch.uint8, generator=generator)
             # Finite FP16 scales, including one negative scale.
             if kind == "Q4_K":

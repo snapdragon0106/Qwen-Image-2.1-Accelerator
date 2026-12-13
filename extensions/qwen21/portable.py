@@ -4,7 +4,8 @@ import math
 
 import torch
 
-BLOCK_BYTES = {"Q4_K": 144, "Q6_K": 210}
+BLOCK_BYTES = {"Q4_K": 144, "Q6_K": 210, "Q8_0": 34}
+BLOCK_VALUES = {"Q4_K": 256, "Q6_K": 256, "Q8_0": 32}
 
 
 class PortableDecoder:
@@ -28,18 +29,22 @@ class PortableDecoder:
         ):
             raise ValueError("Unsupported decoder input")
         n, tail = divmod(data.numel(), BLOCK_BYTES[kind])
-        if tail or not n or math.prod(shape) != n * 256:
+        width = BLOCK_VALUES[kind]
+        if tail or not n or math.prod(shape) != n * width:
             raise ValueError("GGUF block size / output shape mismatch")
         blocks = data.view(n, BLOCK_BYTES[kind])
-        unpack = self._q4 if kind == "Q4_K" else self._q6
+        if kind == "Q8_0":
+            unpack = self._q8
+        else:
+            unpack = self._q4 if kind == "Q4_K" else self._q6
         if n <= self.block_limit:
             return unpack(blocks).view(shape).to(dtype)
         # Independent super-blocks. Limit temporary GPU allocations to one
         # tile, even when a whole projection must be materialized in FP32.
-        result = torch.empty((n, 256), dtype=dtype, device=data.device)
+        result = torch.empty((n, width), dtype=dtype, device=data.device)
         for start in range(0, n, self.block_limit):
             tile = slice(start, start + self.block_limit)
-            result[tile].copy_(unpack(blocks[tile]).view(-1, 256))
+            result[tile].copy_(unpack(blocks[tile]).view(-1, width))
         return result.view(shape)
 
     def _q4(self, blocks):
@@ -67,3 +72,7 @@ class PortableDecoder:
         q = low.view(n, 2, 4, 32).bitwise_and_(15).bitwise_or_(high)
         signed = q.view(torch.int8).sub_(32).view(n, 16, 16)
         return (base * scales).unsqueeze(-1) * signed
+
+    def _q8(self, blocks):
+        scale = blocks[:, :2].view(torch.float16)
+        return scale * blocks[:, 2:].view(torch.int8)

@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md)
 
-A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It accelerates Q4_K and Q6_K weight decoding with HIP, manages VRAM between stages and reuses visual features when the same image is edited again. It keeps your sampling steps, resolution and model files intact.
+A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It accelerates Q4_K, Q6_K and Q8_0 decoding with HIP, reads BF16 weights directly, manages VRAM between stages and reuses visual features when you edit the same image again. It keeps your sampling steps, resolution and model files intact.
 
 **Beta · tested on Windows 11 with a Radeon RX 9060 XT 16 GB.** This is an independent project. [NVIDIA CUDA, Intel XPU and Linux setup](PLATFORMS.md) is experimental. GPU generation on those targets still needs hardware testing.
 
@@ -13,6 +13,12 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
+
+### Larger GGUF models
+
+Select your Q4_K_M, Q8_0 or BF16 denoiser in `UnetLoaderGGUF`. You can keep the same text encoder and VAE. On the tested 16 GB Windows Radeon setup the direct CFG 1 path estimates available VRAM before sampling. It leaves more working space for reference edits. When the denoiser exceeds the budget, ComfyUI moves some layers from RAM on demand. Check the log for `loaded partially` and `[Q21] Denoiser weights`. CPU transfers can slow down sampling.
+
+See [memory controls and validation](PLATFORMS.md#gguf-memory-controls) for manual tuning. The benchmark tool accepts `--uncached` to disable both node and reference feature reuse.
 
 ### Other Python environments
 

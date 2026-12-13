@@ -9,11 +9,12 @@ from pathlib import Path
 
 import torch
 
+from .portable import BLOCK_BYTES, BLOCK_VALUES
+
 PTR = ct.c_void_p
 CSTR = ct.c_char_p
 P_PTR = ct.POINTER(PTR)
 UINT = ct.c_uint
-BLOCK_BYTES = {"Q4_K": 144, "Q6_K": 210}
 
 
 def _library(name):
@@ -86,7 +87,7 @@ class HipDecoder:
             lookup = _bind(self.hip, "hipModuleGetFunction", P_PTR, PTR, CSTR)
             self.kernels = {}
             self.transposed_kernels = {}
-            for kind, name in (("Q4_K", b"unpack4"), ("Q6_K", b"unpack6")):
+            for kind, name in (("Q4_K", b"unpack4"), ("Q6_K", b"unpack6"), ("Q8_0", b"unpack8")):
                 for kernels, suffix in ((self.kernels, b""), (self.transposed_kernels, b"_transposed")):
                     kernel = PTR()
                     _check(lookup(ct.byref(kernel), self.module, name + suffix), "hipModuleGetFunction")
@@ -124,20 +125,25 @@ class HipDecoder:
         ):
             raise ValueError("Unsupported decoder input")
         blocks, tail = divmod(data.numel(), BLOCK_BYTES[kind])
-        if tail or not 0 < blocks < 2**24 or math.prod(shape) != blocks * 256:
+        if tail or not 0 < blocks < 2**24 or math.prod(shape) != blocks * BLOCK_VALUES[kind]:
             raise ValueError("GGUF block size / output shape mismatch")
         if transposed:
-            if len(shape) != 2 or min(shape) <= 0 or shape[0] % 32 or shape[1] % 256:
-                raise ValueError("Expected complete 32-row tiles and 256-column GGUF blocks")
+            width = max(64, BLOCK_VALUES[kind])
+            if len(shape) != 2 or min(shape) <= 0 or shape[0] % 32 or shape[1] % width:
+                raise ValueError(f"Expected complete 32-row tiles and {width}-column groups")
             kernel = self.transposed_kernels[kind]
             grid_x, grid_y = shape[1] // 64, shape[0] // 32
         else:
             kernel = self.kernels[kind]
-            grid_x, grid_y = blocks, 1
+            grid_x, grid_y = (blocks + 7) // 8 if kind == "Q8_0" else blocks, 1
         with torch.cuda.device(self.device):
             out = torch.empty(shape[::-1] if transposed else shape, device=self.device, dtype=dtype)
             src, dst = PTR(data.data_ptr()), PTR(out.data_ptr())
-            args = (PTR * 2)(ct.addressof(src), ct.addressof(dst))
+            if kind == "Q8_0" and not transposed:
+                count = UINT(blocks)
+                args = (PTR * 3)(ct.addressof(src), ct.addressof(dst), ct.addressof(count))
+            else:
+                args = (PTR * 2)(ct.addressof(src), ct.addressof(dst))
             stream = torch.cuda.current_stream(self.device)
             _check(
                 self.launch(kernel, grid_x, grid_y, 1, 256, 1, 1, 0, stream.cuda_stream, args, None),

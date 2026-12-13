@@ -14,4 +14,12 @@ ComfyUI の Python 環境で `python launch.py --device cuda --probe` または 
 
 共有環境で画像特徴の再利用を止めるには、起動前に `Q21_VISION_CACHE=0` を設定してください。条件によって最適化が無効になる場合があります。画素一致は検証した画像に限ります。
 
+## 大きいモデルを使う
+
+`UnetLoaderGGUF` で Q4_K_M、Q8_0、BF16 のファイルを選びます。テキストエンコーダーと VAE は同じものを使えます。Q8_0 の重みを HIP または PyTorch で展開し、BF16 は既存のメモリから直接読み取ります。
+
+検証済みの Windows 版 Radeon 16 GB 環境では、標準の CFG 1 経路で VRAM の使用量を見ながら、ComfyUI が GPU に載せる重みの量を調整します。参照編集では計算用に多めの空きを残します。`loaded partially` と `[Q21] Denoiser weights` が表示された場合は、必要な層をメインメモリから転送しています。転送が増えると生成に時間がかかります。
+
+環境変数 `Q21_RESIDENT_GIB` の既定値は `auto` です。正の数値で重みの予算を GiB 単位で指定できます。`0` にすると ComfyUI 標準のメモリ管理に戻ります。詳細は[メモリ設定と検証方法](PLATFORMS.md#gguf-memory-controls)を参照してください。
+
 本プロジェクトのライセンスは [GPL-3.0-only](LICENSE) です。依存ソフトとモデルにはそれぞれの利用条件があります。

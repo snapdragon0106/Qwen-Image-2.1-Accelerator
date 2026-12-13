@@ -13,6 +13,7 @@ from time import perf_counter
 LOG = logging.getLogger("qwen21")
 ENCODE = "TextEncodeQwenImage21"
 POSITIVE_ONLY = ContextVar("qwen21_positive_only", default=False)
+HAS_REFERENCE = ContextVar("qwen21_has_reference", default=True)
 ALLOWED = {
     "UnetLoaderGGUF",
     "CLIPLoader",
@@ -24,7 +25,7 @@ ALLOWED = {
     "SaveImage",
     "PreviewImage",
 }
-KINDS = {"Q4_K", "Q6_K"}
+KINDS = {"Q4_K", "Q6_K", "Q8_0", "BF16"}
 DECODERS = {}
 
 
@@ -178,6 +179,7 @@ def scoped_weights(diffusion, decode, layouts=None):
                 if (
                     layouts
                     and layouts.transpose
+                    and _kind(layer.weight) != "BF16"
                     and type(layer).__qualname__ == "GGMLOps.Linear"
                     and "forward_ggml_cast_weights" not in vars(layer)
                 ):
@@ -243,9 +245,14 @@ class Dispatch:
             return original(tensor, dtype)
         result = expected = None
         try:
-            if key not in DECODERS:
-                DECODERS[key] = make_decoder(*key)
-            decoder = DECODERS[key]
+            if kind == "BF16":
+                from .bf16 import BF16Decoder
+
+                decoder = BF16Decoder(tensor.device)
+            else:
+                if key not in DECODERS:
+                    DECODERS[key] = make_decoder(*key)
+                decoder = DECODERS[key]
             data = tensor.as_subclass(torch.Tensor)
             decode = (
                 decoder.decode_transposed
@@ -294,6 +301,7 @@ def install():
         ):
             return original(model, *args, **kwargs)
         from .layout import Layouts, supported, tune_attention
+        from .residency import limit_weights, model_limit
 
         layouts = Layouts() if POSITIVE_ONLY.get() and supported(model.load_device) else None
         if layouts and os.getenv("Q21_READ_AHEAD") != "0":
@@ -301,7 +309,11 @@ def install():
 
             prefetch.request(diffusion)
         dispatch = Dispatch(layouts)
-        with scoped_weights(diffusion, dispatch, layouts), tune_attention(model, layouts):
+        with (
+            limit_weights(model, model_limit(model, layouts is not None, HAS_REFERENCE.get())),
+            scoped_weights(diffusion, dispatch, layouts),
+            tune_attention(model, layouts),
+        ):
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
         return output
@@ -320,9 +332,13 @@ def install():
         @wraps(execute)
         def run(self, prompt, *args, **kwargs):
             token = POSITIVE_ONLY.set(can_skip_negative(prompt))
+            reference = HAS_REFERENCE.set(
+                any(node.get("class_type") == "LoadImage" for node in prompt.values())
+            )
             try:
                 return execute(self, prompt, *args, **kwargs)
             finally:
+                HAS_REFERENCE.reset(reference)
                 POSITIVE_ONLY.reset(token)
 
         class QwenEncoder(base):

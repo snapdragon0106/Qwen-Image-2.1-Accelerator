@@ -5,6 +5,23 @@ from tools.benchmark import verify_run
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_uncached_configuration_is_scoped_to_child(self):
+        with patch.dict("os.environ", {"Q21_VISION_CACHE": "1"}):
+            self.assertEqual(benchmark.environment("hip", uncached=True)["Q21_VISION_CACHE"], "0")
+            self.assertEqual(benchmark.environment("hip")["Q21_VISION_CACHE"], "1")
+
+    def test_bf16_alone_or_mixed_with_selected_backend(self):
+        mixed = "[Q21] 5950 accelerated calls via ['BF16Decoder', 'HipDecoder']\n"
+        pure = "[Q21] 5950 accelerated calls via ['BF16Decoder']\n"
+        verify_run(mixed * 2, "hip")
+        verify_run(pure * 2, "hip", bf16_only=True)
+        verify_run(mixed + pure, "hip", bf16_only=[False, True])
+        with self.assertRaises(RuntimeError):
+            verify_run(pure + mixed, "hip", bf16_only=[False, True])
+        for log, mode in [(mixed, "portable"), (pure, "hip"), (pure, "portable")]:
+            with self.assertRaises(RuntimeError):
+                verify_run(log * 2, mode)
+
     def test_reference_baseline_leaves_previous_optimizations_on(self):
         with patch.dict("os.environ", {"Q21_REFERENCE": "1", "Q21_FAST_CLIP": "1", "Q21_LAYOUT": "1"}):
             baseline = benchmark.environment("hip-no-ref")

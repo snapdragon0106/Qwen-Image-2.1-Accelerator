@@ -5,6 +5,17 @@ import launch
 
 
 class LaunchTests(unittest.TestCase):
+    def test_reserve_override(self):
+        for radeon in (True, False):
+            cmd = launch.command(Path("ComfyUI"), 8188, radeon=radeon, reserve_vram=3.0)
+            self.assertEqual(cmd.count("--reserve-vram"), 1)
+            self.assertEqual(cmd[cmd.index("--reserve-vram") + 1], "3.0")
+        for value in (float("nan"), float("inf"), -1):
+            with self.assertRaises(ValueError):
+                launch.command(Path("ComfyUI"), 8188, radeon=True, reserve_vram=value)
+        with self.assertRaises(ValueError):
+            launch.command(Path("ComfyUI"), 8188, radeon=False, cpu=True, reserve_vram=2.0)
+
     def test_explicit_cpu_does_not_force_hip(self):
         cmd = launch.command(Path("ComfyUI"), 8188, radeon=True, cpu=True)
         self.assertIn("--cpu", cmd)

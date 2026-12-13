@@ -1,4 +1,4 @@
-// The row-major kernels expand one 256-value GGUF super-block per workgroup.
+// Each row-major workgroup expands one K super-block or eight Q8_0 blocks.
 // Match ComfyUI-GGUF's default FP16 intermediates, including separate
 // product and subtraction rounding. Compile without contraction or fast math.
 using byte = unsigned char;
@@ -43,6 +43,11 @@ __device__ inline word value6(const byte* b, unsigned t) {
     return bf16(fp16(d * fp16(q)));
 }
 
+__device__ inline word value8(const byte* b, unsigned t) {
+    const signed char q = static_cast<signed char>(b[2u + t]);
+    return bf16(fp16(load16(b) * fp16(q)));
+}
+
 extern "C" __global__ void unpack4(const byte* __restrict__ src, word* __restrict__ out) {
     out[blockIdx.x * 256u + threadIdx.x] = value4(src + blockIdx.x * 144u, threadIdx.x);
 }
@@ -51,10 +56,16 @@ extern "C" __global__ void unpack6(const byte* __restrict__ src, word* __restric
     out[blockIdx.x * 256u + threadIdx.x] = value6(src + blockIdx.x * 210u, threadIdx.x);
 }
 
+extern "C" __global__ void unpack8(const byte* __restrict__ src, word* __restrict__ out, unsigned blocks) {
+    const unsigned i = blockIdx.x * 256u + threadIdx.x;
+    const unsigned block = i >> 5;
+    if (block < blocks) out[i] = value8(src + block * 34u, i & 31u);
+}
+
 // Decode a 32-row by 64-column tile. Neighbouring lanes read adjacent GGUF
 // bytes and write adjacent rows of the column-major destination. The extra
 // LDS column keeps successive rows on different banks during the transpose.
-template<bool six>
+template<unsigned bits>
 __device__ inline void unpack_tile(const byte* __restrict__ src, word* __restrict__ out) {
     __shared__ unsigned tile[32][33];
     const unsigned lane = threadIdx.x & 31u;
@@ -66,10 +77,19 @@ __device__ inline void unpack_tile(const byte* __restrict__ src, word* __restric
     #pragma unroll
     for (unsigned i = 0; i < 32; i += 8) {
         const unsigned r = group + i;
-        const unsigned block = (row0 + r) * row_blocks + (blockIdx.x >> 2);
-        const byte* b = src + block * (six ? 210u : 144u);
-        const unsigned first = six ? value6(b, t) : value4(b, t);
-        const unsigned second = six ? value6(b, t + 32u) : value4(b, t + 32u);
+        unsigned first, second;
+        if (bits == 8) {
+            // Two complete 32-value blocks, each with its own FP16 scale.
+            const unsigned block = ((row0 + r) * gridDim.x + blockIdx.x) * 2u;
+            const byte* b = src + block * 34u;
+            first = value8(b, lane);
+            second = value8(b + 34u, lane);
+        } else {
+            const unsigned block = (row0 + r) * row_blocks + (blockIdx.x >> 2);
+            const byte* b = src + block * (bits == 6 ? 210u : 144u);
+            first = bits == 6 ? value6(b, t) : value4(b, t);
+            second = bits == 6 ? value6(b, t + 32u) : value4(b, t + 32u);
+        }
         tile[r][lane] = first | (second << 16);
     }
     __syncthreads();
@@ -84,9 +104,13 @@ __device__ inline void unpack_tile(const byte* __restrict__ src, word* __restric
 }
 
 extern "C" __global__ void unpack4_transposed(const byte* __restrict__ src, word* __restrict__ out) {
-    unpack_tile<false>(src, out);
+    unpack_tile<4>(src, out);
 }
 
 extern "C" __global__ void unpack6_transposed(const byte* __restrict__ src, word* __restrict__ out) {
-    unpack_tile<true>(src, out);
+    unpack_tile<6>(src, out);
+}
+
+extern "C" __global__ void unpack8_transposed(const byte* __restrict__ src, word* __restrict__ out) {
+    unpack_tile<8>(src, out);
 }
