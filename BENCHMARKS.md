@@ -20,6 +20,42 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Q8_0 reference editing on Radeon, v0.3.0-beta.8
+
+Beta 8 uses Radeon WMMA instructions for both matrix products inside attention, with an online softmax. Another HIP kernel dequantizes and transposes Q8_0 weights in 256×32 tiles before PyTorch's linear operation. Both attention lengths and all three projection shapes passed first-use byte comparisons in each edit. Set `Q21_WAVE=0` before launch to return to Beta 7 operations.
+
+| Prompt and seed | Sampling 7 (s) | Sampling 8 (s) | Total 7 (s) | Total 8 (s) | Total time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|---:|---:|
+| 1162 chars, 20261018 | 117.452 | 102.172 | 163.199 | 149.723 | 8.3% | 0 |
+| 807 chars, 20261017 | 117.175 | 100.890 | 162.179 | 145.414 | 10.3% | 0 |
+| Mean | 117.31 | 101.53 | 162.69 | 147.57 | 9.3% | 0 |
+
+Sampling includes denoiser loading. Mean sampling time fell by 15.78 s (13.5%). Total time covers execution through PNG saving, excluding server startup and queue time. Encoding and other stages also vary, so the full 15.12 s difference cannot be attributed to the kernels. There was one run per version per input.
+
+The two edits changed the clothing color and background in the same portrait. Each pair used identical inputs, graph and seed. Both save nodes matched across versions after RGB decoding. The longer prompt ran on Beta 7 first, the shorter on Beta 8 first. Each run started one fresh ComfyUI process without reusing node outputs.
+
+- Windows 11, RX 9060 XT 16 GB, 32 GB system RAM, PyTorch 2.9.1+rocm7.2.1, Q8_0, one reference at resolution 1024, output 768×1376, batch 1, CFG 4, 25 Euler steps, simple schedule, denoise 1, 1.5 GiB VRAM reserve.
+- Both versions kept 7367.9 MiB of denoiser weights and ten reference blocks per conditioning slot on the GPU. Median dedicated memory in table order was 12236 → 12067 MiB, 12396 → 12228 MiB from 75 s after start to 7 s before completion.
+- Across 653 GPU samples, other applications peaked at 1.35% excluding Windows desktop and system activity. No competing GPU compute job was detected.
+- The new kernels target eligible reference edits only. This test does not measure text-only generation.
+
+### Isolated operator checks
+
+From the repository root, run `python tools/bench_wave.py` with the same Windows ROCm Python and attention settings as the launcher. The script uses synthetic tensors, verifies BF16 bytes before timing and prints median times with alternating order. It also tests a separate WMMA matrix multiplication for the last 32 projection rows. Even with both weight orders already available, splitting the full projection did not consistently improve latency. Only the benchmark loads `gemm_probe.hip`. The production projection uses PyTorch for the product.
+
+The following synthetic measurements were taken separately, after the monitored image runs. Each time is the median of eight synchronized groups of four calls, divided by four. All eight pairs matched bit for bit. These isolated calls have different memory and clock conditions from a full generation.
+
+| Operation | Baseline (ms) | Candidate (ms) |
+|---|---:|---:|
+| Attention including K/V packing, 4368 prefix rows | 22.666 | 15.143 |
+| Attention including K/V packing, 4245 prefix rows | 22.394 | 15.222 |
+| Attention including K/V packing, 4303 prefix rows | 22.156 | 15.292 |
+| Q8_0 decode and linear, 4096×4096 | 3.390 | 3.222 |
+| Q8_0 decode and linear, 12288×4096 | 11.868 | 10.274 |
+| Q8_0 decode and linear, 4096×12288 | 8.287 | 7.101 |
+| Experimental projection, last 32 rows only | 0.157 | 0.129 |
+| Full 4128-row projection vs experimental split | 2.634 | 2.749 |
+
 ## Q8_0 reference editing on Radeon, v0.3.0-beta.7
 
 Beta 7 combines the key/value join with the attention layout change. A second HIP kernel uses PyTorch's BF16 SiLU values to preserve the intermediate rounding in SwiGLU. Both operations passed the first-use byte comparisons during both edits. Set `Q21_BLOCKS=0` before launch to keep the Beta 6.1 operations and the same cache policy.

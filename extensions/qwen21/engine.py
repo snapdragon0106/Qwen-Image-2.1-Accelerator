@@ -282,7 +282,8 @@ class Dispatch:
             return original(tensor, dtype)
         key = tensor.device, dtype
         transpose = self.layouts is not None and self.layouts.target is layer
-        check = key + (kind, tuple(tensor.tensor_shape) if transpose else None)
+        tiled = transpose and self.layouts.tiled and kind == "Q8_0" and dtype == torch.bfloat16
+        check = key + (kind, tuple(tensor.tensor_shape) if transpose else None, tiled)
         if check in self.disabled:
             return original(tensor, dtype)
         result = expected = None
@@ -301,7 +302,10 @@ class Dispatch:
                 if transpose and hasattr(decoder, "decode_transposed")
                 else decoder.decode
             )
-            result = decode(data, kind, tuple(tensor.tensor_shape), dtype)
+            if tiled:
+                result = self.layouts.wave.decode(data, tuple(tensor.tensor_shape))
+            else:
+                result = decode(data, kind, tuple(tensor.tensor_shape), dtype)
             if check not in self.checked:
                 expected = original(tensor, dtype)
                 if not torch.equal(result.contiguous().view(torch.uint8), expected.view(torch.uint8)):
@@ -459,4 +463,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 7", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 8", os.environ.get("Q21_BACKEND", "auto"))

@@ -49,20 +49,36 @@ Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and
 
 [Report results](https://github.com/snapdragon0106/qwen-image-21-radeon/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
 
+## Beta 8 Radeon kernels
+
+After starting the new launcher, check that `[Q21] Engine loaded` includes `Beta 8`. Beta 8 and Beta 7 share the same requirements. Both target Windows, 16 GB Radeon gfx1200, PyTorch `2.9.1+rocm7.2.1` and BF16 inference without autocast. They require HIPRTC and the verified ComfyUI Qwen and attention implementations. The portable backend skips these kernels.
+
+Use Q8_0 with one matching reference, batch 1, a direct Euler / simple sampler, CFG above 1 and 4128 image tokens (for example, 768×1376). Leave `Q21_RESIDENT_GIB=auto`. The [host cache conditions](#gguf-memory-controls) must be met and the weight budget must change. Check for `[Q21] Native host prefix cache, unchanged precision`. The 4096-token case can still use that cache. The kernels described here require 4128 target rows.
+
+| Log entry | Operation |
+|---|---|
+|`Verified layout ('WMMA'`|Packs keys and values, then computes scaled query–key products, online softmax and the weighted sum of values. Both matrix products use Radeon WMMA instructions with BF16 operands and FP32 accumulators. The output is BF16.|
+|`Verified layout ('Q8 tile'`|Unpacks, transposes and reorders Q8_0 weights in 256×32 tiles. The decoder preserves the FP16 scale multiplication and BF16 rounding. PyTorch performs the standard matrix multiplication. Supported weight shapes are 4096×4096, 12288×4096 and 4096×12288.|
+
+At first use for each operation and shape in a sampling run, the engine checks every output byte against the previous implementation. A mismatch disables that optimization for the shape. These checks apply to individual operations. See [benchmarks](BENCHMARKS.md) for comparisons of decoded images.
+
+Set these environment variables before starting ComfyUI.
+
+| Setting | Effect |
+|---|---|
+|`Q21_WAVE_ATTN=0`|Disable WMMA attention only.|
+|`Q21_WAVE_GEMM=0`|Disable the tiled Q8_0 weight layout only.|
+|`Q21_WAVE=0`|Return to Beta 7 operations.|
+|`Q21_BLOCKS=0`|Disable both Beta 7 and Beta 8 kernels without changing cache placement.|
+
+The separate `Q21_GPU_PREFIX=0` switch disables the partial GPU cache introduced in Beta 6.1. Both versions' kernels can still run when all reference blocks are in system RAM. Disabling the host policy with `Q21_HOST_PREFIX=0` also bypasses the Beta 7 and Beta 8 kernels.
+
 ## Beta 7 Radeon kernels
-
-After starting the new launcher, check that `[Q21] Engine loaded` includes `Beta 7`. The two new HIP kernels are specific to Windows, Radeon gfx1200, PyTorch `2.9.1+rocm7.2.1` and BF16 inference without autocast. They require HIPRTC and the verified ComfyUI Qwen and attention implementations. The portable backend skips these kernels.
-
-Use Q8_0 with one matching reference, batch 1, a direct Euler / simple sampler, CFG above 1 and 4128 image tokens (for example, 768×1376). Leave `Q21_RESIDENT_GIB=auto`. The [host cache conditions](#gguf-memory-controls) must be met and the weight budget must change. Check for `[Q21] Native host prefix cache, unchanged precision`. The 4096-token case can still use that cache. The two new operations require 4128 target rows.
 
 | Log entry | Operation |
 |---|---|
 |`Verified layout ('join'`|Copies the BF16 bits of the 4128–4640 cached rows and the 4128 current rows directly into head order, preserving token order for each of the 32 attention heads.|
 |`Verified layout ('SwiGLU'`|Looks up PyTorch's SiLU result for each BF16 gate value, preserving BF16 rounding before the FP32 multiply and the final conversion to BF16. This requires the stock, unfused feed-forward module.|
-
-At first use for each operation and shape in a sampling run, the engine checks every output byte against the previous implementation. A mismatch disables that optimization for the shape. These checks apply to individual operations. See [benchmarks](BENCHMARKS.md) for comparisons of decoded images.
-
-Set `Q21_BLOCKS=0` before starting ComfyUI to disable both kernels without changing cache placement. The separate `Q21_GPU_PREFIX=0` switch disables the partial GPU cache introduced in Beta 6.1. The kernels can still run when all reference blocks are in system RAM. Disabling the host policy with `Q21_HOST_PREFIX=0` also bypasses the new kernels.
 
 ## GGUF memory controls
 

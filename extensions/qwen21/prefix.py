@@ -44,6 +44,16 @@ def pack(layouts, prefix, current):
     )
 
 
+def wave_attention(layouts, q, k, v, pk, pv, previous):
+    if layouts.wave is None or not layouts.wave_attention:
+        return previous()
+    return layouts.checked_call(
+        ("WMMA", q.shape[1], pk.shape[1]),
+        lambda: layouts.wave.attention(q, k, v, pk, pv),
+        previous,
+    )
+
+
 @contextmanager
 def replace_factory(module, layouts, installed):
     original = module.prefix_cached_attention
@@ -70,7 +80,7 @@ def replace_factory(module, layouts, installed):
             # a native comparison or retry and give each retry fresh containers.
             qt, kt, vt = q.take(), k.take(), v.take()
 
-            def fast():
+            def previous():
                 return backend(
                     qt.transpose(1, 2),
                     pack(layouts, prefix_k, kt),
@@ -80,6 +90,9 @@ def replace_factory(module, layouts, installed):
                     transformer_options=transformer_options,
                     preferred_attention=preferred_attention,
                 )
+
+            def fast():
+                return wave_attention(layouts, qt, kt, vt, prefix_k, prefix_v, previous)
 
             def base():
                 return native(box(qt), box(kt), box(vt), heads, preferred_attention=preferred_attention)

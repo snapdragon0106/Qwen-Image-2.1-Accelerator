@@ -9,16 +9,23 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.7 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.7.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.8 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.8.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
 
+### Beta 8 reference edits
+
+Launch from the new folder and check for `Beta 8` in the `[Q21] Engine loaded` line. Select Q8_0 in `UnetLoaderGGUF`. Beta 8 uses the same profile as Beta 7. It targets guided, single-reference edits with 4128 image tokens, such as 768×1376, on Windows with a 16 GB gfx1200 Radeon and PyTorch `2.9.1+rocm7.2.1`. The engine must select the automatic host cache and adjust the weight budget.
+
+- **Attention** uses Radeon WMMA instructions for the query–key product and the weighted sum of values, with online softmax in between. Set `Q21_WAVE_ATTN=0` to disable it.
+- **Q8_0 projections** unpack, transpose and reorder weight tiles before a standard PyTorch matrix multiplication. Set `Q21_WAVE_GEMM=0` to disable this layout.
+
+Set `Q21_WAVE=0` before launch to return to Beta 7 operations. Set `Q21_BLOCKS=0` to disable both Beta 7 and Beta 8 kernels while retaining the earlier cache policy. The engine checks the first output for each operation and shape byte for byte and falls back on a mismatch. See [requirements and log messages](PLATFORMS.md#beta-8-radeon-kernels) and [benchmarks](BENCHMARKS.md).
+
 ### Beta 7 reference edits
 
-Launch from the new folder and check for `Beta 7` in the `[Q21] Engine loaded` line. Select Q8_0 in `UnetLoaderGGUF` to try the new HIP kernels. They target guided, single-reference edits with 4128 image tokens, such as 768×1376, on Windows with a 16 GB gfx1200 Radeon and PyTorch `2.9.1+rocm7.2.1`. The engine must select the automatic host cache and adjust the weight budget.
-
-One kernel joins cached and current attention keys and values directly in head order. The other computes the SwiGLU product using PyTorch's BF16 SiLU values, preserving the intermediate rounding. Look for `[Q21] Verified layout ('join'` and `[Q21] Verified layout ('SwiGLU'`. The engine compares the first result for each shape byte for byte and falls back on a mismatch. Set `Q21_BLOCKS=0` before launch to turn off both kernels while keeping the earlier cache policy. See [requirements and controls](PLATFORMS.md#beta-7-radeon-kernels) and [measurements](BENCHMARKS.md).
+Beta 7 introduced two HIP kernels. One joins cached and current attention keys and values directly in head order. The other computes the SwiGLU product using PyTorch's BF16 SiLU values, preserving the intermediate rounding.
 
 ### Beta 6.1 reference edits
 

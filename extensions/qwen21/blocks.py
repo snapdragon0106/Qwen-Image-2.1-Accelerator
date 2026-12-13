@@ -170,5 +170,11 @@ def tune_blocks(model, layouts, enabled):
     if kernels is None:
         yield
     else:
+        from .wave import load_wave
+
         with attach(layouts, modules, kernels):
-            yield
+            layouts.wave = load_wave(model.load_device)
+            try:
+                yield
+            finally:
+                layouts.wave = None

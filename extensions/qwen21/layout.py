@@ -80,6 +80,10 @@ class Layouts:
         self.disabled = set()
         self.target = None
         self.blocks = None
+        self.wave = None
+        self.tiled = False
+        self.wave_gemm = os.getenv("Q21_WAVE_GEMM", "1") == "1"
+        self.wave_attention = os.getenv("Q21_WAVE_ATTN", "1") == "1"
         self.applied = False
         self.transpose = os.getenv("Q21_TRANSPOSE") != "0"
 
@@ -135,8 +139,9 @@ class Layouts:
             ("KV", k.shape[1]), partial(packed_attention, fn, q, k, v, heads, kwargs), base
         )
 
-    def transposed(self, layer, original, x):
+    def transposed(self, layer, original, x, *, tiled=False):
         self.target = layer
+        self.tiled = tiled
         self.applied = False
         try:
             output = original(x)
@@ -145,13 +150,13 @@ class Layouts:
             return output
         finally:
             self.target = None
+            self.tiled = False
             self.applied = False
 
     def linear(self, layer, original, x):
         shape = tuple(layer.weight.shape)
         if (
-            shape not in MATRICES
-            or x.ndim != 3
+            x.ndim != 3
             or x.shape[0] != 1
             or x.shape[1] not in (2304, 4096, 4128)
             or x.dtype != torch.bfloat16
@@ -160,5 +165,27 @@ class Layouts:
             or not torch.is_inference_mode_enabled()
         ):
             return original(x)
-        key = ("GEMM", x.shape[1], *shape)
-        return self.checked_call(key, partial(self.transposed, layer, original, x), partial(original, x))
+
+        def previous():
+            if shape not in MATRICES:
+                return original(x)
+            key = ("GEMM", x.shape[1], *shape)
+            return self.checked_call(
+                key, partial(self.transposed, layer, original, x), partial(original, x)
+            )
+
+        if self.wave is not None and self.wave_gemm and x.shape[1] == 4128:
+            from .wave import PROJECTIONS
+
+            if (
+                shape in PROJECTIONS
+                and x.shape[2] == shape[1]
+                and getattr(getattr(layer.weight, "tensor_type", None), "name", None) == "Q8_0"
+                and not torch.is_autocast_enabled("cuda")
+            ):
+                return self.checked_call(
+                    ("Q8 tile", x.shape[1], *shape),
+                    partial(self.transposed, layer, original, x, tiled=True),
+                    previous,
+                )
+        return previous()
