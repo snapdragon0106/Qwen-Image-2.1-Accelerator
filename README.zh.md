@@ -7,21 +7,34 @@
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
-2. 下载 [v0.3.0-beta.8 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.8.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
+2. 下载 [v0.3.0-beta.9 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.9.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
 3. 等待现有任务完成后关闭原服务，运行 `Start-QwenImage-Fast.cmd`。无需重新安装依赖。
 4. 在[本地界面](http://127.0.0.1:8188/)中导入 workflows 目录下的 `qwen21_normal.json` 或 `qwen21_image_edit.json`。选择本地模型和参考图。运行后查看控制台中的 `[Q21]` 日志。
 5. 任务完成后按 Ctrl+C 退出。使用原启动程序即可恢复普通模式。
 
 仅在 CFG 为 1 且满足条件时才会省略负向提示词。使用经过验证的 Windows gfx1200 配置和直接连接的 Euler / simple 采样器时，日志中的 `[Q21] Direct CFG=4, encoding both` 表示正向和负向提示词分别编码，可共用同一张参考图的图像特征。共享环境可在启动前设置 `Q21_VISION_CACHE=0` 禁用图像特征缓存。像素一致性仅在测试样本中得到验证。
 
+## Beta 9 参考图编辑
+
+从新解压的目录启动，确认 `[Q21] Engine loaded` 日志行中出现 `Beta 9`。要在已验证的 Windows Radeon 环境中尝试这四项优化，请在 `UnetLoaderGGUF` 中选择 Q8_0，并按下文 Beta 8 的条件进行参考图编辑。程序根据输入形状和可用内存分别启用各项优化。
+
+|改进内容|启动前设置以下变量可关闭对应优化|
+|---|---|
+|Qwen3-VL 编码器的部分图像和文本投影使用 HIP 内核，按已验证的 PyTorch 版本的顺序执行 FP32 乘加运算。|`Q21_ENCODER_GEMM=0`|
+|WMMA 注意力在计算 softmax 时保留 FP32 分母，批量将权重转换为 BF16。适用条件与 Beta 8 相同。|`Q21_VECTOR=0`|
+|当部分参考图缓存驻留显存时，程序交替使用两个缓冲区，在计算当前层的同时从系统内存传输下一层的 BF16 数据。|`Q21_STREAM=0`|
+|系统内存充足时，程序在向 GPU 传输编码器或去噪模型权重的同时，请求 Windows 预读权重。|`Q21_UPLOAD_HINT=0`|
+
+`Q21_BLOCKS=0` 可关闭 Beta 7 和 Beta 8 的内核以及 WMMA 向量化。FP32 编码器优化、双缓冲传输和 Windows 预读分别由独立的开关控制。`Q21_UPLOAD_HINT=0` 可恢复传输前预读，`Q21_READ_AHEAD=0` 可关闭所有权重预读。详见[适用条件与日志说明](PLATFORMS.md#beta-9-reference-edits)和[测试结果](BENCHMARKS.md)。
+
 ## Beta 8 参考图编辑
 
-从新解压的目录启动，确认 `[Q21] Engine loaded` 日志行中出现 `Beta 8`，并在 `UnetLoaderGGUF` 中选择 Q8_0。适用条件与 Beta 7 相同。环境为 Windows、Radeon 16 GB（gfx1200）和 PyTorch `2.9.1+rocm7.2.1`。使用一张参考图编辑时，CFG 须大于 1，图像标记数为 4128，例如输出 768×1376。程序还须自动选用系统内存缓存并调整权重上限。
+适用条件与 Beta 7 相同。环境为 Windows、Radeon 16 GB（gfx1200）和 PyTorch `2.9.1+rocm7.2.1`。使用 Q8_0 和一张参考图编辑时，CFG 须大于 1，图像标记数为 4128，例如输出 768×1376。程序还须自动选用系统内存缓存并调整权重上限。
 
 - **注意力计算**使用 Radeon WMMA 指令计算查询与键的矩阵乘积，以及值的加权和。两次矩阵乘法之间采用在线 softmax。设置 `Q21_WAVE_ATTN=0` 可单独关闭此优化。
 - **Q8_0 线性投影**按块解码、转置并重排权重，再调用 PyTorch 标准矩阵乘法。设置 `Q21_WAVE_GEMM=0` 可单独关闭此布局优化。
 
-启动前设置 `Q21_WAVE=0` 可恢复 Beta 7 的计算方式。设置 `Q21_BLOCKS=0` 可同时关闭 Beta 7 和 Beta 8 的内核，并保留原有缓存策略。程序会逐字节核对每种操作和形状的首次计算结果，如不一致则恢复原有算法。详见[适用条件与日志说明](PLATFORMS.md#beta-8-radeon-kernels)和[测试结果](BENCHMARKS.md)。
+启动前设置 `Q21_WAVE=0` 可恢复 Beta 7 的注意力计算和 Q8_0 线性投影方式。设置 `Q21_BLOCKS=0` 可同时关闭 Beta 7 和 Beta 8 的内核，并保留原有缓存策略。程序会逐字节核对每种操作和形状的首次计算结果，如不一致则恢复原有算法。详见[适用条件与日志说明](PLATFORMS.md#beta-8-radeon-kernels)和[测试结果](BENCHMARKS.md)。
 
 ## Beta 7 参考图编辑
 

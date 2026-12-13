@@ -49,9 +49,30 @@ Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and
 
 [Report results](https://github.com/snapdragon0106/qwen-image-21-radeon/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
 
+## Beta 9 reference edits
+
+Start from the extracted Beta 9 folder. Check that `[Q21] Engine loaded` includes `Beta 9`. On the verified Windows gfx1200 setup each of the following optimizations has its own eligibility check. Set the environment variables before launching ComfyUI.
+
+| Setting | Effect |
+|---|---|
+|`Q21_ENCODER_GEMM=0`|Use the previous FP32 encoder projections, including the earlier tiled path where eligible.|
+|`Q21_VECTOR=0`|Use the original Beta 8 WMMA softmax when WMMA attention is active.|
+|`Q21_STREAM=0`|Use ComfyUI's native reference transfers while keeping the existing RAM and GPU cache placement.|
+|`Q21_UPLOAD_HINT=0`|Restore the earlier Windows read-ahead request before weight upload. To disable both forms of weight read-ahead, use `Q21_READ_AHEAD=0`.|
+
+**Encoder projections.** On the checked Qwen3-VL encoder and PyTorch `2.9.1+rocm7.2.1`, selected linear layers use a HIP kernel that follows the FP32 multiply-add order of this PyTorch build. It keeps a single accumulator per output. Supported shapes include 1070–1558 combined image and text rows for the language model and 4128 rows for the vision model. The first result for each shape is checked byte for byte against the previous path. Look for `Verified layout ('FP32'`. A mismatch restores the previous implementation for that shape.
+
+**WMMA attention.** The [Beta 8 requirements](#beta-8-radeon-kernels) still apply. The vector kernel rounds eight softmax weights to BF16 together, keeps the denominator in FP32 and skips rescaling only when every running maximum in the wave is unchanged. `WMMA vector softmax enabled` indicates kernel selection. Check for `Verified layout ('WMMA'` to confirm use on a particular shape.
+
+**Reference transfers.** When the [Beta 6.1 memory policy](#gguf-memory-controls) selects at least one GPU layer per slot, the engine can use a dedicated stream on cache hits. It alternates between two buffers to upload the next BF16 block from RAM while the current layer runs. The buffers use up to 145 MiB of pinned RAM and 145 MiB of VRAM in total across both slots, before allocator rounding. The engine checks RAM again after the cache is populated. If the reserve plus 1 GiB is unavailable, allocation fails or the first byte comparison for a shape fails, the engine uses native transfers. Look for `Verified BF16 prefix transfer` and `Streamed` in the log. Setting `Q21_GPU_PREFIX=0` also bypasses this optimization.
+
+**Windows weight read-ahead.** During a reference edit, a background thread can ask Windows to prefetch CPU weight pages while ComfyUI uploads weights. The thread also reads one byte per 4 KiB page from a read-only view of the selected CPU storage to bring those pages into the process working set. The encoder and denoiser are checked separately. The denoiser also requires the automatic host cache to change the weight budget. Each request requires available RAM at least equal to the selected CPU weight ranges plus 5 GiB. The log shows `Encoder read-ahead during upload` or `Denoiser read-ahead during upload` when the request completes.
+
+`Q21_BLOCKS=0` and `Q21_WAVE=0` both bypass vectorized WMMA. Neither switch disables the FP32 encoder kernel, prefix transfers or Windows weight read-ahead.
+
 ## Beta 8 Radeon kernels
 
-After starting the new launcher, check that `[Q21] Engine loaded` includes `Beta 8`. Beta 8 and Beta 7 share the same requirements. Both target Windows, 16 GB Radeon gfx1200, PyTorch `2.9.1+rocm7.2.1` and BF16 inference without autocast. They require HIPRTC and the verified ComfyUI Qwen and attention implementations. The portable backend skips these kernels.
+Beta 8 and Beta 7 share the same requirements. Both target Windows, 16 GB Radeon gfx1200, PyTorch `2.9.1+rocm7.2.1` and BF16 inference without autocast. They require HIPRTC and the verified ComfyUI Qwen and attention implementations. The portable backend skips these kernels.
 
 Use Q8_0 with one matching reference, batch 1, a direct Euler / simple sampler, CFG above 1 and 4128 image tokens (for example, 768×1376). Leave `Q21_RESIDENT_GIB=auto`. The [host cache conditions](#gguf-memory-controls) must be met and the weight budget must change. Check for `[Q21] Native host prefix cache, unchanged precision`. The 4096-token case can still use that cache. The kernels described here require 4128 target rows.
 
@@ -68,7 +89,7 @@ Set these environment variables before starting ComfyUI.
 |---|---|
 |`Q21_WAVE_ATTN=0`|Disable WMMA attention only.|
 |`Q21_WAVE_GEMM=0`|Disable the tiled Q8_0 weight layout only.|
-|`Q21_WAVE=0`|Return to Beta 7 operations.|
+|`Q21_WAVE=0`|Restore the Beta 7 attention and Q8_0 projection paths.|
 |`Q21_BLOCKS=0`|Disable both Beta 7 and Beta 8 kernels without changing cache placement.|
 
 The separate `Q21_GPU_PREFIX=0` switch disables the partial GPU cache introduced in Beta 6.1. Both versions' kernels can still run when all reference blocks are in system RAM. Disabling the host policy with `Q21_HOST_PREFIX=0` also bypasses the Beta 7 and Beta 8 kernels.

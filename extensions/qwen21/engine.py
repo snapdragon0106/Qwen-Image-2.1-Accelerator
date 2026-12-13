@@ -353,21 +353,26 @@ def install():
         cfg = DIRECT_CFG.get()
         profiled = cfg is not None and supported(model.load_device)
         layouts = Layouts() if profiled else None
-        if layouts and os.getenv("Q21_READ_AHEAD") != "0":
-            from . import prefetch
+        from . import prefetch
 
-            prefetch.request(diffusion)
+        read_ahead = layouts is not None and os.getenv("Q21_READ_AHEAD") != "0"
         dispatch = Dispatch(layouts)
         guided = cfg not in (None, 1)
         reference = HAS_REFERENCE.get()
         limit = model_limit(model, profiled, reference, guided=guided)
         host_args = args if profiled and reference and guided else ()
+        overlap = read_ahead and bool(host_args) and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
+        if read_ahead and not overlap:
+            prefetch.request(diffusion)
         with (
             sampling_budget(model, limit, host_args) as budget,
+            prefetch.upload_hint(diffusion, overlap and budget != limit),
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
             tune_sampler(model, layouts, reference=reference, blocks=budget != limit),
         ):
+            if overlap and budget == limit:
+                prefetch.request(diffusion)
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
         LOG.info("[Q21] Sampling including model loading took %.3fs", perf_counter() - start)
@@ -463,4 +468,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 8", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 9", os.environ.get("Q21_BACKEND", "auto"))

@@ -33,6 +33,28 @@ class StagingTests(unittest.TestCase):
         ):
             self.assertFalse(staging._can_reuse())
 
+    @patch.object(staging, "_supported", return_value=True)
+    @patch.dict(os.environ, {"Q21_UPLOAD_HINT": "1", "Q21_READ_AHEAD": "1"})
+    @patch("torch.__version__", "2.9.1+rocm7.2.1")
+    def test_async_hint_only_on_verified_reference(self, *_):
+        clip, tf, _ = fixture()
+        with (
+            patch("extensions.qwen21.prefetch.upload_hint") as hint,
+            patch("extensions.qwen21.prefetch.request") as direct,
+        ):
+            with staging.fast_clip(clip, True):
+                hint.assert_called_once_with(clip.cond_stage_model, True, label="Encoder")
+                direct.assert_not_called()
+            with staging.fast_clip(clip, False):
+                direct.assert_called_once()
+            with patch.dict(os.environ, {"Q21_READ_AHEAD": "0"}), staging.fast_clip(clip, True):
+                self.assertEqual(hint.call_count, 1)
+                self.assertEqual(direct.call_count, 1)
+
+            with patch("torch.__version__", "other"), staging.fast_clip(clip, True):
+                self.assertEqual(hint.call_count, 1)
+                self.assertEqual(direct.call_count, 2)
+
     def test_unsupported_is_unchanged(self):
         clip, tf, _ = fixture()
         with staging.fast_clip(clip, False):

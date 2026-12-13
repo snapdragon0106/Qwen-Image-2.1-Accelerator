@@ -8,6 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch.overrides import TorchFunctionMode
 
+from . import encoder_gemm
 from .layout import Layouts
 from .vision_cache import cached_vision
 
@@ -67,6 +68,7 @@ class ReferenceOps(TorchFunctionMode):
 
     def __init__(self):
         self.layouts = Layouts()
+        self.accelerate = os.getenv("Q21_ENCODER_GEMM", "1") == "1"
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
@@ -89,18 +91,36 @@ class ReferenceOps(TorchFunctionMode):
         elif func is F.linear and len(args) in (2, 3) and not kwargs:
             x, weight = args[:2]
             if (
-                (len(args) == 2 or args[2] is None)
+                self.accelerate
                 and _fp32(x)
                 and _fp32(weight)
-                and x.ndim == 3
-                and x.shape[0] == 1
-                and (576 <= x.shape[1] <= 768 or 1070 <= x.shape[1] <= 1558)
-                and tuple(weight.shape) in LINEARS
-                and x.shape[-1] == weight.shape[1]
+                and encoder_gemm.supports(x.shape, weight.shape)
             ):
-                key = ("reference", x.shape[1], *weight.shape)
-                return self.layouts.checked_call(key, lambda: tiled(x, weight), lambda: func(*args))
+                bias = args[2] if len(args) == 3 else None
+                return self.layouts.checked_call(
+                    ("FP32", *x.shape, weight.shape[0], bias is not None),
+                    lambda: encoder_gemm.linear(x, weight, bias),
+                    lambda: self.previous(x, weight, bias),
+                )
+            return self.previous(x, weight, args[2] if len(args) == 3 else None)
         return func(*args, **kwargs)
+
+    def previous(self, x, weight, bias):
+        if (
+            bias is None
+            and _fp32(x)
+            and _fp32(weight)
+            and x.ndim == 3
+            and x.shape[0] == 1
+            and (576 <= x.shape[1] <= 768 or 1070 <= x.shape[1] <= 1558)
+            and tuple(weight.shape) in LINEARS
+            and x.shape[-1] == weight.shape[1]
+        ):
+            key = ("reference", x.shape[1], *weight.shape)
+            return self.layouts.checked_call(
+                key, lambda: tiled(x, weight), lambda: F.linear(x, weight, bias)
+            )
+        return F.linear(x, weight, bias)
 
 
 @contextmanager

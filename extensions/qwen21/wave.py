@@ -13,9 +13,14 @@ LOG = logging.getLogger("qwen21")
 PROJECTIONS = {(4096, 4096), (12288, 4096), (4096, 12288)}
 
 
+def _vector_enabled():
+    return os.getenv("Q21_VECTOR", "1") == "1"
+
+
 class Wave:
-    def __init__(self, device):
+    def __init__(self, device, *, vector=None):
         self.device = device
+        self.vector = _vector_enabled() if vector is None else vector
         with torch.cuda.device(device):
             arch = torch.cuda.get_device_properties(device).gcnArchName.split(":")[0]
             if arch != "gfx1200":
@@ -29,7 +34,7 @@ class Wave:
             self.pack, self.attend, self.tile = PTR(), PTR(), PTR()
             for ptr, name in (
                 (self.pack, b"pack_kv"),
-                (self.attend, b"attend"),
+                (self.attend, b"attend_vector" if self.vector else b"attend"),
                 (self.tile, b"q8_tile"),
             ):
                 _check(lookup(ct.byref(ptr), self.module, name), "hipModuleGetFunction")
@@ -104,15 +109,18 @@ class Wave:
 
 
 @lru_cache(maxsize=None)
-def _compiled(device):
-    return Wave(device)
+def _compiled(device, vector):
+    return Wave(device, vector=vector)
 
 
 def load_wave(device):
     if os.getenv("Q21_WAVE", "1") != "1" or getattr(device, "type", None) != "cuda":
         return None
     try:
-        return _compiled(device)
+        vector = _vector_enabled()
+        wave = _compiled(device, vector)
+        LOG.info("[Q21] WMMA vector softmax %s", "enabled" if vector else "disabled")
+        return wave
     except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
         LOG.warning("[Q21] Using Beta 7 operators: %s", exc)
         return None

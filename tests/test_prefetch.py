@@ -1,4 +1,5 @@
 import unittest
+from threading import Event
 import torch
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -12,6 +13,58 @@ class PrefetchTests(unittest.TestCase):
         remote = torch.empty(2**22, dtype=torch.uint8, device="meta")
         tensors = [NS(_qdata=data), data[100:], tiny, remote]
         self.assertEqual(prefetch.ranges(tensors), [(data.data_ptr(), data.nbytes)])
+
+    def test_upload_overlaps_but_waits_for_worker_on_exit(self):
+        data = torch.empty(2**20, dtype=torch.uint8)
+        model = NS(parameters=lambda: [data])
+        started, release, finished = Event(), Event(), Event()
+
+        def send(spans):
+            started.set()
+            release.wait(5)
+            finished.set()
+
+        with patch.object(prefetch, "_send", side_effect=send) as hint:
+            with self.assertRaisesRegex(ValueError, "cancel"):
+                with prefetch.upload_hint(model, True, available=10 << 30):
+                    self.assertTrue(started.wait(3))
+                    self.assertFalse(finished.is_set())
+                    release.set()
+                    raise ValueError("cancel")
+            self.assertTrue(finished.is_set())
+            hint.assert_called_once_with([(data.data_ptr(), data.nbytes)])
+
+    def test_skipped_upload_does_not_keep_weights_alive(self):
+        from weakref import ref
+        import gc
+
+        weights = [torch.empty(2**20, dtype=torch.uint8)]
+        storage = ref(weights[0].untyped_storage())
+        model = NS(parameters=lambda: iter(weights))
+        with prefetch.upload_hint(model, True, available=0):
+            weights.clear()
+            gc.collect()
+            self.assertTrue(storage() is None)
+
+    def test_upload_disabled_and_under_pressure(self):
+        data = torch.empty(2**20, dtype=torch.uint8)
+        model = NS(parameters=lambda: [data])
+        with patch.object(prefetch, "_send") as hint:
+            for enabled, free in ((False, 10 << 30), (True, 0)):
+                with prefetch.upload_hint(model, enabled, available=free):
+                    pass
+            hint.assert_not_called()
+
+    def test_page_views_are_bounded_and_read_only(self):
+        data = torch.arange(8195, dtype=torch.int32).to(torch.uint8)
+        storage = data.untyped_storage()
+        resizable = storage.resizable()
+        view = prefetch._pages(storage)
+        self.assertEqual(storage.resizable(), resizable)
+        self.assertFalse(view.flags.writeable)
+        self.assertEqual(view.strides, (4096,))
+        self.assertEqual(view.tolist(), data[::4096].tolist())
+        self.assertEqual(len(prefetch._pages(torch.empty(4096, dtype=torch.uint8).untyped_storage())), 1)
 
     def test_skip_under_pressure(self):
         weight = torch.empty(2**20, dtype=torch.uint8)

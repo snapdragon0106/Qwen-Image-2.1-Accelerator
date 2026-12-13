@@ -7,21 +7,34 @@
 ComfyUI の Python 環境で `python launch.py --device cuda --probe` または `python launch.py --device xpu --probe` を実行すると、モデルなしでデバイスと演算を確認できます。Linux では `./start-linux.sh --probe` で確認し、`./start-linux.sh` で起動します。ComfyUI が隣のフォルダーにない場合は環境変数 `COMFYUI_DIR` に絶対パスを指定してください。
 
 1. ComfyUI と ComfyUI-GGUF で Qwen Image 2.1 が生成できる環境を用意します。モデルは同梱していません。拡張のフォルダー名は `custom_nodes/ComfyUI-GGUF` にします。
-2. [v0.3.0-beta.8 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.8.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
+2. [v0.3.0-beta.9 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.9.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
 3. 既存の生成が完了してから通常版を閉じ、`Start-QwenImage-Fast.cmd` を実行します。パッケージの追加や既存ファイルの置換は不要です。
 4. [ComfyUI](http://127.0.0.1:8188/) に workflows 内の `qwen21_normal.json` または `qwen21_image_edit.json` を読み込みます。各ローダーで手元のモデルを選び、編集時は参照画像を指定します。
 5. 実行後にコンソールの `[Q21]` とデコーダー名を確認します。生成完了後に Ctrl+C で終了し、従来の起動方法で通常版に戻せます。
 
 共有環境で画像特徴の再利用を止めるには、起動前に `Q21_VISION_CACHE=0` を設定してください。条件によって最適化が無効になる場合があります。画素一致は検証した画像に限ります。
 
+## Beta 9 の参照編集
+
+新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 9` と表示されることを確認します。検証済みの Windows 版 Radeon で 4 つの改善を試すには、`UnetLoaderGGUF` で Q8_0 を選び、下記の Beta 8 と同じ条件で参照編集を実行します。入力の形状やメモリの空きに応じて各機能が個別に有効になります。
+
+|変更点|無効にする起動前の設定|
+|---|---|
+|Qwen3-VL の画像・文章エンコーダーの一部の線形変換に、検証済みの PyTorch と同じ順序で FP32 の積和演算を行う HIP カーネルを使います。|`Q21_ENCODER_GEMM=0`|
+|WMMA のソフトマックスでは、分母の計算を FP32 のまま保ち、重みをまとめて BF16 に変換します。適用条件は Beta 8 と同じです。|`Q21_VECTOR=0`|
+|参照キャッシュの一部を GPU に置く場合、2 つのバッファを交互に使い、現在の層の計算中に次の層の BF16 データをメインメモリから転送します。|`Q21_STREAM=0`|
+|メインメモリに余裕があるとき、エンコーダーや生成モデルの重みを GPU に転送しながら Windows が先読みできるようにします。|`Q21_UPLOAD_HINT=0`|
+
+`Q21_BLOCKS=0` では Beta 7 と 8 のカーネルと WMMA のベクトル化が無効になります。FP32 エンコーダーの最適化、二重バッファ転送、Windows の先読みは個別に動作します。`Q21_UPLOAD_HINT=0` で従来の転送前の先読みに戻り、`Q21_READ_AHEAD=0` で重みの先読みをすべて停止できます。[適用条件とログの確認方法](PLATFORMS.md#beta-9-reference-edits)・[測定結果](BENCHMARKS.md)
+
 ## Beta 8 の参照編集
 
-新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 8` と表示されることを確認します。`UnetLoaderGGUF` で Q8_0 を選びます。適用条件は Beta 7 と同じです。対象は Windows、Radeon 16 GB（gfx1200）、PyTorch `2.9.1+rocm7.2.1` で、参照画像 1 枚、CFG が 1 より大きく、768×1376 など画像トークンが 4128 個の編集です。参照キャッシュのメインメモリへの自動配置が選ばれ、重みの上限が調整された場合に有効になります。
+適用条件は Beta 7 と同じです。対象は Windows、Radeon 16 GB（gfx1200）、PyTorch `2.9.1+rocm7.2.1` で、Q8_0、参照画像 1 枚、CFG が 1 より大きく、768×1376 など画像トークンが 4128 個の編集です。参照キャッシュのメインメモリへの自動配置が選ばれ、重みの上限が調整された場合に有効になります。
 
 - **注意機構**では、クエリとキーの行列積、オンラインソフトマックス、値の加重和を計算します。2 つの行列積に Radeon の WMMA 命令を使います。`Q21_WAVE_ATTN=0` で無効にできます。
 - **Q8_0 の線形変換**では、重みをタイル単位で展開・転置・並べ替えし、PyTorch 標準の行列積を使います。`Q21_WAVE_GEMM=0` でこの重み配置を無効にできます。
 
-起動前に `Q21_WAVE=0` を設定すると Beta 7 の演算に戻ります。`Q21_BLOCKS=0` では従来のキャッシュ配置を保ったまま Beta 7 と Beta 8 のカーネルを両方とも無効にできます。演算と形状ごとに初回の結果を全バイト照合し、不一致時は従来の計算に戻ります。[適用条件とログの確認方法](PLATFORMS.md#beta-8-radeon-kernels)・[測定結果](BENCHMARKS.md)
+起動前に `Q21_WAVE=0` を設定すると、注意機構と Q8_0 の線形変換が Beta 7 の処理に戻ります。`Q21_BLOCKS=0` では従来のキャッシュ配置を保ったまま Beta 7 と Beta 8 のカーネルを両方とも無効にできます。演算と形状ごとに初回の結果を全バイト照合し、不一致時は従来の計算に戻ります。[適用条件とログの確認方法](PLATFORMS.md#beta-8-radeon-kernels)・[測定結果](BENCHMARKS.md)
 
 ## Beta 7 の参照編集
 

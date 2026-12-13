@@ -9,19 +9,32 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.8 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.8.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.9 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.9.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
 
+### Beta 9 reference edits
+
+Launch from the new folder and look for `Beta 9` in the `[Q21] Engine loaded` line. To try all four changes on the tested Windows Radeon, select Q8_0 in `UnetLoaderGGUF` and use the [Beta 8 edit profile](#beta-8-reference-edits). The engine enables each optimization separately when the input shape and available memory allow it.
+
+| What changes | Set before launch to disable |
+|---|---|
+|The Qwen3-VL encoder uses a HIP kernel that follows the tested PyTorch build's FP32 multiply-add order for selected vision and text projections.|`Q21_ENCODER_GEMM=0`|
+|WMMA attention converts softmax weights to BF16 in groups, retaining the FP32 denominator. The Beta 8 attention requirements still apply.|`Q21_VECTOR=0`|
+|When part of the reference cache stays on the GPU, two buffers let the next BF16 block transfer from RAM while the current block runs.|`Q21_STREAM=0`|
+|With enough RAM, Windows can read ahead in the encoder and denoiser weights while they upload to the GPU.|`Q21_UPLOAD_HINT=0`|
+
+`Q21_BLOCKS=0` disables the Beta 7 and 8 kernels, including vectorized WMMA. The FP32 encoder, buffered transfers and Windows read-ahead have independent switches. `Q21_UPLOAD_HINT=0` restores read-ahead before upload. Use `Q21_READ_AHEAD=0` to turn off all weight read-ahead. See [eligibility and logs](PLATFORMS.md#beta-9-reference-edits) and [benchmarks](BENCHMARKS.md).
+
 ### Beta 8 reference edits
 
-Launch from the new folder and check for `Beta 8` in the `[Q21] Engine loaded` line. Select Q8_0 in `UnetLoaderGGUF`. Beta 8 uses the same profile as Beta 7. It targets guided, single-reference edits with 4128 image tokens, such as 768×1376, on Windows with a 16 GB gfx1200 Radeon and PyTorch `2.9.1+rocm7.2.1`. The engine must select the automatic host cache and adjust the weight budget.
+Beta 8 uses the same profile as Beta 7. It targets guided, single-reference Q8_0 edits with 4128 image tokens, such as 768×1376, on Windows with a 16 GB gfx1200 Radeon and PyTorch `2.9.1+rocm7.2.1`. The engine must select the automatic host cache and adjust the weight budget.
 
 - **Attention** uses Radeon WMMA instructions for the query–key product and the weighted sum of values, with online softmax in between. Set `Q21_WAVE_ATTN=0` to disable it.
 - **Q8_0 projections** unpack, transpose and reorder weight tiles before a standard PyTorch matrix multiplication. Set `Q21_WAVE_GEMM=0` to disable this layout.
 
-Set `Q21_WAVE=0` before launch to return to Beta 7 operations. Set `Q21_BLOCKS=0` to disable both Beta 7 and Beta 8 kernels while retaining the earlier cache policy. The engine checks the first output for each operation and shape byte for byte and falls back on a mismatch. See [requirements and log messages](PLATFORMS.md#beta-8-radeon-kernels) and [benchmarks](BENCHMARKS.md).
+Set `Q21_WAVE=0` before launch to use the Beta 7 attention and projection paths. Set `Q21_BLOCKS=0` to disable both Beta 7 and Beta 8 kernels while retaining the earlier cache policy. The engine checks the first output for each operation and shape byte for byte and falls back on a mismatch. See [requirements and log messages](PLATFORMS.md#beta-8-radeon-kernels) and [benchmarks](BENCHMARKS.md).
 
 ### Beta 7 reference edits
 

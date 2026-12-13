@@ -6,6 +6,7 @@ using fp16 = _Float16;
 using words = word __attribute__((ext_vector_type(8)));
 using i8 = short __attribute__((ext_vector_type(8)));
 using f8 = float __attribute__((ext_vector_type(8)));
+using u8 = unsigned __attribute__((ext_vector_type(8)));
 
 __device__ inline short to_bf(float v) {
     unsigned b = __builtin_bit_cast(unsigned, v);
@@ -83,8 +84,9 @@ __device__ inline float paired(float v) {
 __device__ inline f8 dot(i8 a, i8 b, f8 c) {
     return __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a,b,c);
 }
-template <bool Tail>
-__device__ inline void update(const i8 (&query)[8], const short* __restrict__ k,
+template <bool Tail, bool Vector>
+__device__ inline __attribute__((always_inline))
+void update(const i8 (&query)[8], const short* __restrict__ k,
                               const short* __restrict__ v, unsigned remain, unsigned col, unsigned first,
                               float &best, float &denom, f8 (&acc)[8]) {
     constexpr float scale = 0.12751743082459868f;  // log2(e) / sqrt(128)
@@ -102,29 +104,44 @@ __device__ inline void update(const i8 (&query)[8], const short* __restrict__ k,
         mx = __builtin_fmaxf(mx, scores[j]);
     }
     float next = __builtin_fmaxf(mx,paired(mx));
-    float correction = raw_exp(best-next);
+    // A wave may skip the identity rescale only if every running maximum is unchanged.
+    const bool changed = !Vector || __builtin_amdgcn_ballot_w32(best != next) != 0;
+    float correction = changed ? raw_exp(best-next) : 1.0f;
     best=next;
     f8 p;
     i8 bf;
     #pragma unroll
     for (unsigned j=0; j<8; ++j) {
         p[j] = raw_exp(scores[j]-next);
-        bf[j] = to_bf(p[j]);
+        if (!Vector) bf[j] = to_bf(p[j]);
+    }
+    if (Vector) {
+        // Round all eight probabilities to nearest-even. Keep p in FP32 for the
+        // denominator. Any NaN there is canonicalized by to_bf at the final store.
+        u8 bits = __builtin_bit_cast(u8, p);
+        bf = __builtin_convertvector((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16, i8);
     }
     // Same butterfly as Triton when one row spans 16 lanes: XOR 8,4,2,1.
     #pragma unroll
     for (unsigned j=0; j<8; ++j) p[j] += paired(p[j]);
     const float sum = ((p[0]+p[4])+(p[2]+p[6])) + ((p[1]+p[5])+(p[3]+p[7]));
     denom = __builtin_fmaf(denom,correction,sum);
+    if (Vector && changed) {
+        #pragma unroll
+        for (unsigned d=0; d<8; ++d) acc[d] *= correction;
+    }
     #pragma unroll
     for (unsigned d=0; d<8; ++d) {
         i8 values = *reinterpret_cast<const i8*>(v+d*256+first*16+col*8);
-        acc[d] = dot(values,bf,acc[d]*correction);
+        acc[d] = dot(values,bf,Vector ? acc[d] : acc[d]*correction);
     }
 }
 
 // One wave computes sixteen full queries, advancing K and V in token order.
-extern "C" __global__ void attend(const short* q, const short* k, const short* v, short* out, unsigned n) {
+template <bool Vector>
+__device__ inline __attribute__((always_inline))
+void attend_impl(const short* __restrict__ q, const short* __restrict__ k,
+                 const short* __restrict__ v, short* __restrict__ out, unsigned n) {
     const unsigned lane = threadIdx.x, col = lane % 16, first = (lane / 16) * 8;
     const unsigned row = blockIdx.x * 16 + col, h = blockIdx.y;
     const unsigned qoff = (row * 32 + h) * 128 + first;
@@ -139,18 +156,18 @@ extern "C" __global__ void attend(const short* q, const short* k, const short* v
         #pragma unroll 1
         for (;start+32<=n;start+=32) {
             unsigned pos=kvbase+start*128;
-            update<false>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
-            update<false>(query,k+pos+2048,v+pos+2048,n-start-16,col,first,best,denom,acc);
+            update<false,Vector>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
+            update<false,Vector>(query,k+pos+2048,v+pos+2048,n-start-16,col,first,best,denom,acc);
         }
     }
     #pragma unroll 1
     for (;start+16<=n;start+=16) {
         unsigned pos=kvbase+start*128;
-        update<false>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
+        update<false,Vector>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
     }
     if (start<n) {
         unsigned pos=kvbase+start*128;
-        update<true>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
+        update<true,Vector>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
     }
     const float inv = 1.0f / denom;
     #pragma unroll
@@ -161,4 +178,13 @@ extern "C" __global__ void attend(const short* q, const short* k, const short* v
             o[j] = to_bf(acc[d][j] * inv);
         *reinterpret_cast<i8*>(out + qoff + d*16) = o;
     }
+}
+
+extern "C" __global__ void attend(const short* q, const short* k, const short* v, short* out, unsigned n) {
+    attend_impl<false>(q,k,v,out,n);
+}
+
+extern "C" __global__ void attend_vector(const short* q, const short* k, const short* v,
+                                         short* out, unsigned n) {
+    attend_impl<true>(q,k,v,out,n);
 }

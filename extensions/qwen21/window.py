@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import logging
+import os
 import torch
 from .residency import local_layers
 from .win_memory import dedicated_usage
@@ -79,20 +80,25 @@ def tiered_prefix(patcher):
         return
     native = net.select_prefix_cache
     layers = None
+    transfers = None
 
     def select(key, cache_bytes, device, options):
-        nonlocal layers
+        nonlocal layers, transfers
         cache, hit = native(key, cache_bytes, device, options)
         if (
-            hit
-            or cache is None
+            cache is None
             or cache.store_device.type != "cpu"
             or cache.dtype != "default"
             or len(cache.slots) > 2
             or device != patcher.load_device
             or cache.slot is None
-            or cache.slot["blocks"]
         ):
+            return cache, hit
+        if hit:
+            if transfers is not None and transfers.active and not cache._pending:
+                return transfers.reader(cache), hit
+            return cache, hit
+        if cache.slot["blocks"]:
             return cache, hit
         if layers is None:
             layers = 0
@@ -107,6 +113,10 @@ def tiered_prefix(patcher):
                         layers,
                         free / 2**20,
                     )
+                    if layers and os.getenv("Q21_STREAM", "1") == "1":
+                        from .streaming import PrefixTransfers
+
+                        transfers = PrefixTransfers(device, MAX_BLOCK_BYTES)
             except (RuntimeError, AttributeError, OSError, TypeError):
                 pass
         return (TieredCache(cache, layers, device) if layers else cache), hit
@@ -117,3 +127,5 @@ def tiered_prefix(patcher):
     finally:
         if vars(net).get("select_prefix_cache") is select:
             del net.select_prefix_cache
+        if transfers is not None:
+            transfers.close()

@@ -10,6 +10,23 @@ from extensions.qwen21 import layout, prefix
 
 
 class WaveTests(unittest.TestCase):
+    def test_vector_switch_keeps_beta8_and_beta9_separate(self):
+        from extensions.qwen21 import wave
+
+        device = Mock(type="cuda")
+        self.addCleanup(wave._compiled.cache_clear)
+        with patch.dict(os.environ, {"Q21_WAVE": "1"}), patch.object(wave, "Wave") as build:
+            build.side_effect = [object(), object()]
+            os.environ.pop("Q21_VECTOR", None)
+            default = wave.load_wave(device)
+            build.assert_called_once_with(device, vector=True)
+            os.environ["Q21_VECTOR"] = "0"
+            self.assertIsNot(wave.load_wave(device), default)
+            build.assert_called_with(device, vector=False)
+            os.environ["Q21_VECTOR"] = "1"
+            self.assertIs(wave.load_wave(device), default)
+            self.assertEqual(build.call_count, 2)
+
     def test_microbenchmark_rejects_different_bits_before_timing(self):
         from tools.bench_wave import compare
 
@@ -77,7 +94,8 @@ class WaveDeviceTests(unittest.TestCase):
         from extensions.qwen21.wave import Wave
 
         cls.device = torch.device("cuda:0")
-        cls.wave = Wave(cls.device)
+        cls.wave = Wave(cls.device, vector=True)
+        cls.beta8 = Wave(cls.device, vector=False)
 
     @torch.inference_mode()
     def test_padded_and_aligned_attention_match_all_bits(self):
@@ -85,7 +103,7 @@ class WaveDeviceTests(unittest.TestCase):
             return torch.randn((1, n, 32, 128), dtype=torch.bfloat16, device=self.device)
 
         q, k, v = [rand(4128) for _ in range(3)]
-        for n, scale in ((4128, 1), (4245, 1), (4245, 4), (4303, 2), (4368, 4), (4640, 1)):
+        for n, scale in ((4128, 1), (4129, 0), (4245, 1), (4245, 4), (4303, 2), (4368, 4), (4640, 1)):
             pk, pv = rand(n), rand(n)
             ref = (
                 F.scaled_dot_product_attention(
@@ -96,8 +114,12 @@ class WaveDeviceTests(unittest.TestCase):
                 .transpose(1, 2)
                 .flatten(2)
             )
-            actual = self.wave.attention(q * scale, k * scale, v, pk * scale, pv)
-            self.assertTrue(torch.equal(ref.contiguous().view(torch.int16), actual.view(torch.int16)), n)
+            for version, wave in (("Beta 8", self.beta8), ("Beta 9", self.wave)):
+                with self.subTest(version=version, n=n, scale=scale):
+                    actual = wave.attention(q * scale, k * scale, v, pk * scale, pv)
+                    self.assertTrue(
+                        torch.equal(ref.contiguous().view(torch.int16), actual.view(torch.int16))
+                    )
         for bad in (q[:, 1:], q.float(), q.transpose(1, 2), q._neg_view()):
             with self.assertRaises(ValueError):
                 self.wave.attention(bad, k, v, pk, pv)

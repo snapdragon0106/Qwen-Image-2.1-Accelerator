@@ -140,6 +140,16 @@ def fast_clip(clip, has_images):
         if os.getenv("Q21_READ_AHEAD") != "0":
             from . import prefetch
 
+            import torch
+
+            if (
+                has_images
+                and torch.__version__ == "2.9.1+rocm7.2.1"
+                and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
+            ):
+                with prefetch.upload_hint(model, True, label="Encoder"):
+                    yield True
+                return
             prefetch.request(model)
         yield True
     finally:

@@ -20,6 +20,28 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Radeon reference edits with Chrome minimized and visible, v0.3.0-beta.9
+
+Beta 9 uses FP32 HIP matrix multiplication in the Qwen3-VL encoder, vectorized BF16 rounding in WMMA attention, two staging buffers for reference transfers and concurrent weight read-ahead. See [requirements and switches](PLATFORMS.md#beta-9-reference-edits).
+
+| Condition | Beta 8 (s) | Beta 9 (s) | Saved (s) | Time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|---:|
+| Chrome minimized | 146.359 | 116.613 | 29.746 | 20.3% | 0 |
+| Chrome visible | 142.064 | 113.557 | 28.507 | 20.1% | 0 |
+
+| Condition | Encoder 8 (s) | Encoder 9 (s) | Sampling 8 (s) | Sampling 9 (s) |
+|---|---:|---:|---:|---:|
+| Chrome minimized | 40.823 | 24.142 | 101.353 | 88.307 |
+| Chrome visible | 40.292 | 23.332 | 97.836 | 86.262 |
+
+Total time starts at workflow execution and ends after PNG saving. It excludes server startup and queue time. Encoding includes CLIP unload. Sampling includes denoiser loading. Each run started a fresh ComfyUI process with no cached node outputs. Both baselines preceded the release candidate. After fixing the read-ahead worker’s memory lifetime, we retested Beta 9 with Chrome visible and then minimized. Earlier development trials are excluded. There was one run per version and condition using the same 807-character clothing and background edit. Both save nodes produced the same RGB bytes in all four runs.
+
+- Windows 11, RX 9060 XT 16 GB, 32 GB system RAM, PyTorch 2.9.1+rocm7.2.1, Q8_0, one reference at resolution 1024, 768×1376 output, seed 20261017, batch 1, CFG 4, 25 Euler steps, simple schedule, denoise 1, 1.5 GiB VRAM reserve.
+- Windows GPU engine counters excluded desktop and system activity. Per-engine readings of 0.005% or less were counted as zero. With Chrome minimized, other applications peaked at 0.024% on Beta 8 and 0.401% on Beta 9. With Chrome visible, its mean activity was 0% and 0.001%, respectively. Chrome was in the foreground for 149/149 and 118/118 samples. No competing compute job was detected. This was an open page without scripted interaction or video playback tests.
+- Both Beta 9 runs verified twelve FP32 layouts and two attention lengths on first use. They streamed 1056 and 1056 reference blocks, respectively. Timings are for this workflow only. They do not predict text-only speeds, heavy browser activity or other GPUs.
+
+To compare on your hardware, put the [Beta 8](https://github.com/snapdragon0106/qwen-image-21-radeon/releases/tag/v0.3.0-beta.8) and [Beta 9](https://github.com/snapdragon0106/qwen-image-21-radeon/releases/tag/v0.3.0-beta.9) folders beside the same ComfyUI installation. Start one launcher at a time. Use your own portrait-oriented reference and set the direct reference workflow to Q8_0 and the settings above. Fix the seed and check the output dimensions. Restart between runs, repeat with the same Chrome page visible, and record both execution times and decoded RGB differences. The example workflow defaults above use a different model and prompt.
+
 ## Q8_0 reference editing on Radeon, v0.3.0-beta.8
 
 Beta 8 uses Radeon WMMA instructions for both matrix products inside attention, with an online softmax. Another HIP kernel dequantizes and transposes Q8_0 weights in 256×32 tiles before PyTorch's linear operation. Both attention lengths and all three projection shapes passed first-use byte comparisons in each edit. Set `Q21_WAVE=0` before launch to return to Beta 7 operations.
