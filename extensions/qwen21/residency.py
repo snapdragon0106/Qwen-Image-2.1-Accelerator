@@ -11,7 +11,7 @@ GIB = 1024**3
 LOG = logging.getLogger("qwen21")
 
 
-def choose_limit(setting, total, size, profiled, *, external=None, reference=True):
+def choose_limit(setting, total, size, profiled, *, external=None, reference=True, guided=False):
     """The budget covers resident weights only, excluding activations and the VAE."""
     if setting == "auto":
         if not profiled or not 15 * GIB <= total <= 17 * GIB or size < 6 * GIB:
@@ -22,6 +22,10 @@ def choose_limit(setting, total, size, profiled, *, external=None, reference=Tru
         if external is not None:
             # The counter already includes ROCm memory outside the PyTorch pool.
             scratch = int((3.5 if reference else 1.75) * GIB)
+            if reference and guided:
+                # Separate positive and negative prefixes can occupy over 2 GiB
+                # each for a 1024 reference. Keep the native cache precision.
+                scratch = 6 * GIB
             budget = max(GIB, min(budget, total - external - scratch))
         return budget if size > budget else None
     value = float(setting)
@@ -49,7 +53,7 @@ def external_usage(model):
     return None
 
 
-def model_limit(model, profiled, reference=True):
+def model_limit(model, profiled, reference=True, *, guided=False):
     setting = os.getenv("Q21_RESIDENT_GIB", "auto")
     if setting == "0" or (setting == "auto" and not profiled):
         return None
@@ -73,7 +77,9 @@ def model_limit(model, profiled, reference=True):
         external = None
         if profiled and setting == "auto" and 15 * GIB <= total <= 17 * GIB and size >= 6 * GIB:
             external = external_usage(model)
-        return choose_limit(setting, total, size, profiled, external=external, reference=reference)
+        return choose_limit(
+            setting, total, size, profiled, external=external, reference=reference, guided=guided
+        )
     except (AttributeError, ImportError, RuntimeError, TypeError, ValueError) as exc:
         LOG.warning("[Q21] Using ComfyUI's default memory policy: %s", exc)
         return None

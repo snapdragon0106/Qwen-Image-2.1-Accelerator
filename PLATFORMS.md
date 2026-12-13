@@ -51,7 +51,9 @@ Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and
 
 ## GGUF memory controls
 
-The automatic weight budget is scoped to one sampling call on the verified Windows gfx1200 layout path with about 16 GiB of VRAM. It applies to compatible GGUF denoisers of at least 6 GiB on direct CFG 1 graphs. It uses the largest adapter memory counter on single-GPU ROCm setups and discounts PyTorch's reserved pool. This estimate can change as applications start or stop. Without a usable counter, the profile limits resident weights to 8.5 GiB. The loader can choose less.
+The automatic weight budget is scoped to one sampling call on the verified Windows gfx1200 layout path with about 16 GiB of VRAM. It applies to compatible GGUF denoisers of at least 6 GiB on recognized direct Euler / simple graphs. It uses the largest adapter memory counter on single-GPU ROCm setups and discounts PyTorch's reserved pool. This estimate can change as applications start or stop. Without a usable counter, the profile limits resident weights to 8.5 GiB. The loader can choose less.
+
+With a usable counter, the budget leaves 1.75 GiB for text-only generation, 3.5 GiB for CFG 1 reference edits and 6 GiB for other supported reference edits, subject to a 1 GiB minimum and an 8.5 GiB maximum for resident weights. Guided edits may need separate positive and negative reference caches. The engine preserves their precision. These figures are estimates and cannot guarantee that the driver will avoid shared memory.
 
 - Set `Q21_RESIDENT_GIB=0` before launch to remove the additional weight limit. The default is `auto`. A positive value sets a per-denoiser budget in GiB on compatible CPU-offload patchers. Activations, caches, transfer buffers, CLIP and the VAE require additional space. This setting does not guarantee that a workflow will fit.
 - Use `--reserve-vram 3` to set ComfyUI's general reserve to 3 GiB. The Radeon launcher still defaults to 1.5 GiB.

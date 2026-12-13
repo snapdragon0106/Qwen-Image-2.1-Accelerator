@@ -20,6 +20,21 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Guided reference edits on Radeon, v0.3.0-beta.3
+
+Beta 3 recognizes the direct Euler / simple graph for guidance values such as CFG 4. It runs both text conditions and reuses only the common vision features. It releases the reference VAE before CLIP and unloads CLIP before sampling. On the profiled 16 GiB card the weight budget leaves room for two reference prefixes. The 4128-patch projection and 4128-row BF16 layout now cover 768×1376 images. For 1070–1280 combined image and text rows the FP32 linear path uses 512 output columns, with a byte check at first use per shape per encode.
+
+We used one synthetic portrait and changed the color of a coat. Both versions used the same reference, prompts, Q8_0 model, 1024 reference resolution, 768×1376 output, batch 1, 25 Euler steps, simple scheduling, CFG 4, denoise 1 and a 1.5 GiB VRAM reserve. We fixed the seed and repeated that input with the version order reversed. Each run started a fresh process and loaded all three models. Timing starts at execution and includes both PNG saves, excluding queue time and server startup.
+
+| Order | Beta 2 (s) | Beta 3 (s) | Changed RGB pixels |
+|---|---:|---:|---:|
+| Beta 2 then Beta 3 | 772.737 | 285.934 | 0 |
+| Beta 3 then Beta 2 | 1166.959 | 275.151 | 0 |
+
+Mean time went from 969.848 to 280.543 seconds (3.46×, 71.1% less time). All eight PNGs from the two save nodes across four runs decoded to the same RGB bytes. No node outputs were reused. Both Beta 3 runs logged a vision cache miss for the positive prompt and a hit for the negative prompt.
+
+An idle second ComfyUI server remained open. Desktop GPU activity varied and was higher in both Beta 2 runs. The second Beta 2 run overlapped substantial activity from other applications. The ratios cannot isolate the effect of the code change. Sampled peak shared GPU memory for the test process was 8484 and 9266 MiB on Beta 2 and 2692 MiB on both Beta 3 runs. This is a whole-workflow result for a single input under memory pressure. The two repetitions do not establish a typical speedup, faster individual sampling steps or output equality on other prompts.
+
 ## Long reference edits on Radeon, v0.3.0-beta.2
 
 Beta 1 split FP32 output channels into blocks of 512. At some combined image and text lengths, ROCm produced different low bits than the original linear operation. The byte check caught the difference and used the original operation. Beta 2 uses 1024 columns at 576 rows, 512 at 577–704, and 128 at 705–768. It keeps the first-call byte check per shape per encode. Outside this range the reference linear operation stays unchanged. The row count includes image features and cannot be inferred from the prompt length alone.

@@ -20,6 +20,12 @@ class Patcher:
 
 
 class ResidencyTests(unittest.TestCase):
+    def test_two_reference_conditions_leave_room_for_second_prefix(self):
+        args = ("auto", 16 * GIB, 7 * GIB, True)
+        self.assertEqual(choose_limit(*args, external=6 * GIB, guided=True), 4 * GIB)
+        self.assertIsNone(choose_limit(*args, external=6 * GIB, guided=True, reference=False))
+        self.assertEqual(choose_limit("6", *args[1:], external=6 * GIB, guided=True), 6 * GIB)
+
     def test_allow_for_existing_vram_pressure_and_scratch_space(self):
         size = int(7.2 * GIB)
         self.assertIsNone(choose_limit("auto", 16 * GIB, size, True, external=GIB))

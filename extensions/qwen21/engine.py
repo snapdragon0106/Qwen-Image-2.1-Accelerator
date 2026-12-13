@@ -12,7 +12,7 @@ from time import perf_counter
 
 LOG = logging.getLogger("qwen21")
 ENCODE = "TextEncodeQwenImage21"
-POSITIVE_ONLY = ContextVar("qwen21_positive_only", default=False)
+DIRECT_CFG = ContextVar("qwen21_direct_cfg", default=None)
 HAS_REFERENCE = ContextVar("qwen21_has_reference", default=True)
 ALLOWED = {
     "UnetLoaderGGUF",
@@ -23,6 +23,7 @@ ALLOWED = {
     "KSampler",
     "VAEDecode",
     "SaveImage",
+    "SaveImageAdvanced",
     "PreviewImage",
 }
 KINDS = {"Q4_K", "Q6_K", "Q8_0", "BF16"}
@@ -86,20 +87,46 @@ def stage_models(mm, clip, has_images=True):
     LOG.info("[Q21] Encoding and unloading CLIP took %.3fs", perf_counter() - start)
 
 
-def can_skip_negative(graph):
-    """Only a single direct, unmodified CFG=1 Euler path may omit negative."""
+def execution_graph(graph, outputs):
+    """Follow ComfyUI's requested output roots. Never guess roots when absent."""
+    if not outputs or not isinstance(outputs, (list, tuple, set)):
+        return graph
+    pending = list(outputs)
+    active = {}
+    while pending:
+        key = pending.pop()
+        if not isinstance(key, str) or key not in graph:
+            return {}
+        if key in active:
+            continue
+        active[key] = graph[key]
+        for value in graph[key].get("inputs", {}).values():
+            if (
+                isinstance(value, list)
+                and len(value) == 2
+                and isinstance(value[0], str)
+                and isinstance(value[1], (int, float))
+            ):
+                pending.append(value[0])
+    return active
+
+
+def direct_cfg(graph):
+    """Return the literal guidance value for a verified direct path, otherwise None."""
     if not all(n.get("class_type") in ALLOWED for n in graph.values()):
-        return False
+        return None
     encoders = [k for k, n in graph.items() if n["class_type"] == ENCODE]
     samplers = [k for k, n in graph.items() if n["class_type"] == "KSampler"]
     if len(encoders) != 1 or len(samplers) != 1:
-        return False
+        return None
     enc, sampler = encoders[0], samplers[0]
     inputs = graph[sampler]["inputs"]
+    cfg = inputs.get("cfg")
+    if type(cfg) not in (int, float) or not 0 <= cfg <= 100:
+        return None
     if any(
         inputs.get(k) != v
         for k, v in {
-            "cfg": 1,
             "sampler_name": "euler",
             "scheduler": "simple",
             "positive": [enc, 0],
@@ -107,7 +134,7 @@ def can_skip_negative(graph):
             "latent_image": [enc, 2],
         }.items()
     ):
-        return False
+        return None
     for link, kind in [
         (inputs.get("model"), "UnetLoaderGGUF"),
         (graph[enc]["inputs"].get("clip"), "CLIPLoader"),
@@ -118,43 +145,54 @@ def can_skip_negative(graph):
             or link[1] != 0
             or graph.get(link[0], {}).get("class_type") != kind
         ):
-            return False
+            return None
     model_name = graph[inputs["model"][0]]["inputs"].get("unet_name")
     if not isinstance(model_name, str) or "qwen-image-2.1" not in model_name.lower():
-        return False
+        return None
     for key, node in graph.items():
         for name, link in node["inputs"].items():
             if link == [enc, 1] and (key, name) != (sampler, "negative"):
-                return False
-    return True
+                return None
+    return cfg
 
 
-class PositiveClip:
+class ConditioningClip:
     """The stock Qwen node calls CLIP for the positive first, then negative."""
 
-    def __init__(self, clip, before_encode=None, reference=False):
+    def __init__(self, clip, before_encode=None, reference=False, *, positive_only):
         self.clip = clip
+        self.positive_only = positive_only
         self.positive = None
         self.before_encode = before_encode
         self.reference = reference
 
     def tokenize(self, text, **kwargs):
-        if self.positive is None:
+        if not self.positive_only or self.positive is None:
             return self.clip.tokenize(text, **kwargs)
         return None
 
     def encode_from_tokens_scheduled(self, tokens):
-        if self.positive is None:
-            if self.before_encode:
-                self.before_encode()
-            if self.reference:
-                from .reference import reference_ops
+        first = self.positive is None
+        if not first and self.positive_only:
+            return self.positive
+        if first and self.before_encode:
+            self.before_encode()
+        start = perf_counter()
+        if self.reference:
+            from .reference import reference_ops
 
-                with reference_ops(self.clip, tokens):
-                    self.positive = self.clip.encode_from_tokens_scheduled(tokens)
-            else:
-                self.positive = self.clip.encode_from_tokens_scheduled(tokens)
-        return self.positive
+            with reference_ops(self.clip, tokens):
+                result = self.clip.encode_from_tokens_scheduled(tokens)
+        else:
+            result = self.clip.encode_from_tokens_scheduled(tokens)
+        if first:
+            self.positive = result
+        LOG.info(
+            "[Q21] %s conditioning took %.3fs",
+            "Positive" if first else "Negative",
+            perf_counter() - start,
+        )
+        return result
 
 
 def _kind(tensor):
@@ -303,19 +341,25 @@ def install():
         from .layout import Layouts, supported, tune_attention
         from .residency import limit_weights, model_limit
 
-        layouts = Layouts() if POSITIVE_ONLY.get() and supported(model.load_device) else None
+        start = perf_counter()
+        cfg = DIRECT_CFG.get()
+        profiled = cfg is not None and supported(model.load_device)
+        layouts = Layouts() if profiled else None
         if layouts and os.getenv("Q21_READ_AHEAD") != "0":
             from . import prefetch
 
             prefetch.request(diffusion)
         dispatch = Dispatch(layouts)
         with (
-            limit_weights(model, model_limit(model, layouts is not None, HAS_REFERENCE.get())),
+            limit_weights(
+                model, model_limit(model, profiled, HAS_REFERENCE.get(), guided=cfg not in (None, 1))
+            ),
             scoped_weights(diffusion, dispatch, layouts),
             tune_attention(model, layouts),
         ):
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
+        LOG.info("[Q21] Sampling including model loading took %.3fs", perf_counter() - start)
         return output
 
     sample._q21_enabled = True
@@ -331,28 +375,50 @@ def install():
 
         @wraps(execute)
         def run(self, prompt, *args, **kwargs):
-            token = POSITIVE_ONLY.set(can_skip_negative(prompt))
+            outputs = kwargs.get("execute_outputs", args[2] if len(args) > 2 else None)
+            graph = execution_graph(prompt, outputs)
+            cfg = direct_cfg(graph)
+            # ComfyUI trusts a previous is_changed value on resubmitted nodes.
+            # Recompute our fingerprint if guidance or output roots changed.
+            stale = {
+                key: {k: v for k, v in node.items() if k != "is_changed"}
+                for key, node in prompt.items()
+                if node.get("class_type") == ENCODE and "is_changed" in node
+            }
+            if stale:
+                prompt = {**prompt, **stale}
+            token = DIRECT_CFG.set(cfg)
             reference = HAS_REFERENCE.set(
-                any(node.get("class_type") == "LoadImage" for node in prompt.values())
+                any(node.get("class_type") == "LoadImage" for node in graph.values())
             )
+            start = perf_counter()
             try:
-                return execute(self, prompt, *args, **kwargs)
+                result = execute(self, prompt, *args, **kwargs)
+                if cfg is not None:
+                    LOG.info("[Q21] Workflow CFG=%g took %.3fs", cfg, perf_counter() - start)
+                return result
             finally:
                 HAS_REFERENCE.reset(reference)
-                POSITIVE_ONLY.reset(token)
+                DIRECT_CFG.reset(token)
 
         class QwenEncoder(base):
             @classmethod
             def fingerprint_inputs(cls, **kwargs):
                 # Prevent reuse if another graph needs a real negative condition.
-                return "positive" if POSITIVE_ONLY.get() else "both"
+                return "positive" if DIRECT_CFG.get() == 1 else "both"
 
             @classmethod
             def execute(cls, clip, prompt, negative_prompt, vae=None, resolution=1024, images=None):
-                if POSITIVE_ONLY.get():
+                from .layout import supported
+
+                cfg = DIRECT_CFG.get()
+                device = getattr(getattr(clip, "patcher", None), "load_device", None)
+                if cfg == 1 or (cfg is not None and supported(device)):
                     import comfy.model_management as mm
 
-                    LOG.info("[Q21] Direct CFG=1, encoding positive only")
+                    LOG.info(
+                        "[Q21] Direct CFG=%g, encoding %s", cfg, "positive only" if cfg == 1 else "both"
+                    )
                     with stage_models(mm, clip, has_images=bool(images)) as active:
                         before_encode = None
                         if active and images and vae is not None:
@@ -360,7 +426,12 @@ def install():
 
                             before_encode = partial(release_vae, mm, clip, vae)
                         return base.execute(
-                            PositiveClip(clip, before_encode, reference=bool(active and images)),
+                            ConditioningClip(
+                                clip,
+                                before_encode,
+                                reference=bool(active and images),
+                                positive_only=cfg == 1,
+                            ),
                             prompt,
                             negative_prompt,
                             vae=vae,
@@ -373,5 +444,5 @@ def install():
 
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
-        LOG.info("[Q21] Direct CFG=1 optimization enabled")
+        LOG.info("[Q21] Direct guidance optimization enabled")
     LOG.info("[Q21] Engine loaded; backend=%s", os.environ.get("Q21_BACKEND", "auto"))

@@ -47,7 +47,9 @@ def tiled(x, weight):
     # On gfx1200, a 512-wide GEMM changes FP32 rounding at 576 and 705–768
     # combined vision/text rows. Keep the per-shape byte check for every path.
     rows = x.shape[1]
-    width = 1024 if rows == 576 else 128 if rows > 704 else 512
+    # Larger references (1070–1280 rows) need 512 again. A width of
+    # 128 or 256 produced different low bits on all tested shapes there.
+    width = 1024 if rows == 576 else 128 if 705 <= rows <= 768 else 512
     return torch.cat([F.linear(x, block) for block in weight.split(width)], dim=-1)
 
 
@@ -77,7 +79,8 @@ class ReferenceOps(TorchFunctionMode):
                 and groups == 1
                 and all(_fp32(t) for t in (x, weight, bias))
                 and x.shape[1:] == (3, 2, 16, 16)
-                and 8 <= x.shape[0] <= 4096
+                # A 1024 target rounded to 768 x 1376 has 48 x 86 patches.
+                and 8 <= x.shape[0] <= 4128
                 and weight.shape == (1152, 3, 2, 16, 16)
                 and bias.shape == (1152,)
                 and not torch.backends.cudnn.enabled
@@ -91,7 +94,7 @@ class ReferenceOps(TorchFunctionMode):
                 and _fp32(weight)
                 and x.ndim == 3
                 and x.shape[0] == 1
-                and 576 <= x.shape[1] <= 768
+                and (576 <= x.shape[1] <= 768 or 1070 <= x.shape[1] <= 1280)
                 and tuple(weight.shape) in LINEARS
                 and x.shape[-1] == weight.shape[1]
             ):

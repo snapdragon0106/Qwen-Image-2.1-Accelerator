@@ -127,7 +127,7 @@ class Layouts:
             shape not in MATRICES
             or x.ndim != 3
             or x.shape[0] != 1
-            or x.shape[1] not in (4096, 2304)
+            or x.shape[1] not in (2304, 4096, 4128)
             or x.dtype != torch.bfloat16
             or not x.is_cuda
             or not x.is_contiguous()

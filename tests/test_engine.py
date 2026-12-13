@@ -1,7 +1,7 @@
 import copy
 import unittest
 from types import SimpleNamespace
-from extensions.qwen21.engine import can_skip_negative, PositiveClip, scoped_weights
+from extensions.qwen21.engine import ConditioningClip, direct_cfg, execution_graph, scoped_weights
 
 
 def graph():
@@ -31,7 +31,9 @@ class EngineTest(unittest.TestCase):
     def test_release_reference_vae_before_positive_only(self):
         order = []
         clip = SimpleNamespace(encode_from_tokens_scheduled=lambda t: order.append(t) or [t])
-        wrapper = PositiveClip(clip, before_encode=lambda: order.append("release"))
+        wrapper = ConditioningClip(
+            clip, before_encode=lambda: order.append("release"), positive_only=True
+        )
         self.assertEqual(wrapper.encode_from_tokens_scheduled("prompt"), ["prompt"])
         self.assertEqual(wrapper.encode_from_tokens_scheduled("negative"), ["prompt"])
         self.assertEqual(order, ["release", "prompt"])
@@ -78,14 +80,28 @@ class EngineTest(unittest.TestCase):
 
     def test_known_graph(self):
         g = graph()
-        self.assertTrue(can_skip_negative(g))
+        self.assertEqual(direct_cfg(g), 1)
         g["t"]["inputs"]["images.image_1"] = ["8", 0]
         g["8"] = {"class_type": "LoadImage", "inputs": {"image": "ref.png"}}
-        self.assertTrue(can_skip_negative(g))
+        self.assertEqual(direct_cfg(g), 1)
+
+    def test_guidance_is_not_rounded_or_read_from_a_link(self):
+        g = graph()
+        for cfg in (0, 1.01, 4.0, 7.5):
+            g["s"]["inputs"]["cfg"] = cfg
+            self.assertEqual(direct_cfg(g), cfg)
+        for cfg in (float("nan"), float("inf"), True, -1, "4", ["dynamic", 0]):
+            g["s"]["inputs"]["cfg"] = cfg
+            self.assertIsNone(direct_cfg(g))
+
+    def test_missing_outputs_cannot_silently_drop_other_consumers(self):
+        g = graph()
+        g["other"] = {"class_type": "Other", "inputs": {"data": ["t", 1]}}
+        for outputs in (None, [], ["missing", "s"], ["s", "other"]):
+            self.assertIsNone(direct_cfg(execution_graph(g, outputs)))
 
     def test_preserve_other_graphs(self):
         for key, value in [
-            ("cfg", 1.01),
             ("cfg", ["x", 0]),
             ("negative", ["t", 0]),
             ("model", ["a", 0]),
@@ -93,21 +109,22 @@ class EngineTest(unittest.TestCase):
         ]:
             g = graph()
             g["s"]["inputs"][key] = value
-            self.assertFalse(can_skip_negative(g))
+            self.assertIsNone(direct_cfg(g))
         g = graph()
         g["x"] = copy.deepcopy(g["s"])
-        self.assertFalse(can_skip_negative(g))
+        self.assertIsNone(direct_cfg(g))
         g["x"] = {"class_type": "PreviewImage", "inputs": {"images": ["t", 1]}}
-        self.assertFalse(can_skip_negative(g))
-        self.assertFalse(can_skip_negative({}))
+        self.assertIsNone(direct_cfg(g))
+        self.assertIsNone(direct_cfg({}))
 
     def test_positive_pass_once(self):
         calls = []
-        clip = PositiveClip(
+        clip = ConditioningClip(
             SimpleNamespace(
                 tokenize=lambda x, **kw: calls.append(x) or x,
                 encode_from_tokens_scheduled=lambda x: calls.append(x) or [x],
-            )
+            ),
+            positive_only=True,
         )
         positive = clip.encode_from_tokens_scheduled(clip.tokenize("tea", images=[]))
         negative = clip.encode_from_tokens_scheduled(clip.tokenize("", images=[]))

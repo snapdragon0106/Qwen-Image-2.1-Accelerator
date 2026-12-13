@@ -6,6 +6,22 @@ from extensions.qwen21 import layout, engine
 
 
 class LayoutTests(TestCase):
+    def test_rounded_reference_uses_checked_transpose(self):
+        layer = SimpleNamespace(weight=SimpleNamespace(shape=(4096, 4096)))
+        with torch.inference_mode():
+            for rows in (4127, 4128, 4129):
+                x = SimpleNamespace(
+                    ndim=3,
+                    shape=(1, rows, 4096),
+                    dtype=torch.bfloat16,
+                    is_cuda=True,
+                    is_contiguous=lambda: True,
+                )
+                layouts = layout.Layouts()
+                layouts.checked_call = Mock()
+                layouts.linear(layer, Mock(), x)
+                self.assertEqual(layouts.checked_call.called, rows == 4128)
+
     def test_rectangular_weights_keep_native_order(self):
         t = layout.Layouts()
         x = torch.empty((1, 4096, 4096), device="meta", dtype=torch.bfloat16)

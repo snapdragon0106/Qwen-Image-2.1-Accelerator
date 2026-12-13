@@ -7,7 +7,7 @@ from unittest.mock import patch
 import torch
 import torch.nn.functional as F
 from extensions.qwen21 import reference as ref
-from extensions.qwen21.engine import PositiveClip
+from extensions.qwen21.engine import ConditioningClip
 
 
 class ReferenceTests(unittest.TestCase):
@@ -26,12 +26,34 @@ class ReferenceTests(unittest.TestCase):
                 events.append("exit")
 
         with patch.object(ref, "reference_ops", record):
-            plain = PositiveClip(clip)
+            plain = ConditioningClip(clip, positive_only=True)
             plain.encode_from_tokens_scheduled("text")
-            wrapped = PositiveClip(clip, before_encode=lambda: events.append("release"), reference=True)
+            wrapped = ConditioningClip(
+                clip, before_encode=lambda: events.append("release"), reference=True, positive_only=True
+            )
             self.assertEqual(wrapped.encode_from_tokens_scheduled("image"), ["image"])
             self.assertEqual(wrapped.encode_from_tokens_scheduled(None), ["image"])
         self.assertEqual(events, ["text", "release", "enter", "image", "exit"])
+
+    def test_guided_reference_reuses_only_vision_not_conditioning(self):
+        events = []
+        clip = SimpleNamespace(
+            tokenize=lambda text, **kwargs: text,
+            encode_from_tokens_scheduled=lambda t: events.append(t) or [t],
+        )
+
+        @contextmanager
+        def record(model, tokens):
+            events.append(("vision", tokens))
+            yield
+
+        with patch.object(ref, "reference_ops", record):
+            wrapper = ConditioningClip(
+                clip, lambda: events.append("release"), reference=True, positive_only=False
+            )
+            for text in ("day", "night"):
+                self.assertEqual(wrapper.encode_from_tokens_scheduled(wrapper.tokenize(text)), [text])
+        self.assertEqual(events, ["release", ("vision", "day"), "day", ("vision", "night"), "night"])
 
     def test_patch_geometry(self):
         x = torch.arange(24, dtype=torch.float32).reshape(3, 1, 2, 2, 2)
@@ -39,6 +61,24 @@ class ReferenceTests(unittest.TestCase):
         bias = torch.tensor([-1.0, 1.0])
         expected = F.conv3d(x, weight, bias, stride=(2, 2, 2))
         self.assertTrue(torch.equal(ref.project(x, weight, bias), expected))
+
+    def test_portrait_patch_dispatch(self):
+        # 768 x 1376 has 48 x 86 patches. Use meta tensors for CPU-only CI.
+        w = torch.empty(1152, 3, 2, 16, 16, device="meta")
+        b = torch.empty(1152, device="meta")
+        with (
+            patch.object(ref, "_fp32", return_value=True),
+            patch.object(ref, "guarded_project", return_value="checked"),
+            torch.backends.cudnn.flags(enabled=False),
+        ):
+            for count in (4096, 4128, 8192):
+                x = torch.empty(count, 3, 2, 16, 16, device="meta")
+                with ref.ReferenceOps():
+                    out = F.conv3d(x, w, b, (2, 16, 16), (0, 0, 0), (1, 1, 1), 1)
+                if count == 8192:
+                    self.assertEqual(out.shape, (8192, 1152, 1, 1, 1))
+                else:
+                    self.assertEqual(out, "checked")
 
     def test_patch_mismatch_including_signed_zero_falls_back(self):
         x = torch.zeros(12, 1, 1, 1, 1)
@@ -56,6 +96,22 @@ class ReferenceTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 x = torch.arange(rows * 8, dtype=w.dtype).view(1, rows, 8) % 31
                 self.assertTrue(torch.equal(ref.tiled(x, w), F.linear(x, w)))
+
+    def test_large_reference_schedule_boundaries(self):
+        weight = torch.empty(4096, 4096, device="meta")
+        with patch.object(ref, "_fp32", return_value=True):
+            for rows in (769, 1069, 1070, 1163, 1202, 1280, 1281):
+                with self.subTest(rows=rows):
+                    x = torch.empty(1, rows, 4096, device="meta")
+                    ops = ref.ReferenceOps()
+                    with patch.object(ops.layouts, "checked_call") as checked, ops:
+                        F.linear(x, weight)
+                    self.assertEqual(checked.called, 1070 <= rows <= 1280)
+                    if checked.called:
+                        with patch.object(F, "linear", wraps=F.linear) as linear:
+                            ref.tiled(x, weight)
+                        self.assertEqual(linear.call_count, 8)
+                        self.assertEqual(linear.call_args.args[1].shape, (512, 4096))
 
     def test_skip_cpu_and_leave_torch_unchanged_on_cancel(self):
         original = F.linear
@@ -89,7 +145,7 @@ class ReferenceTests(unittest.TestCase):
                 spy.assert_called_once()
             for n, k in ref.LINEARS:
                 w = torch.randn(n, k, device="cuda")
-                for rows in (576, 577, 642, 704, 705, 734, 768):
+                for rows in (576, 577, 642, 704, 705, 734, 768, 1070, 1163, 1202, 1280):
                     with self.subTest(rows=rows, n=n, k=k):
                         x = torch.randn(1, rows, k, device="cuda")
                         y = F.linear(x, w)
@@ -98,7 +154,7 @@ class ReferenceTests(unittest.TestCase):
                         self.assertIn(("reference", rows, n, k), ops.layouts.checked)
                         self.assertTrue(torch.equal(y.view(torch.uint8), z.view(torch.uint8)))
                         # Verify a different input after the first-call guard has run.
-                        if rows == 734:
+                        if rows in (734, 1202):
                             x = torch.randn_like(x)
                             y = F.linear(x, w)
                             with ops:
