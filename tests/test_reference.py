@@ -11,6 +11,23 @@ from extensions.qwen21.engine import ConditioningClip
 
 
 class ReferenceTests(unittest.TestCase):
+    def test_reuse_only_negative_from_verified_reference(self):
+        calls = []
+        clip = SimpleNamespace(encode_from_tokens_scheduled=lambda t: calls.append(t) or [t])
+        with (
+            patch("extensions.qwen21.negative_cache.encode_negative", return_value=["cached"]) as cache,
+            patch.object(ref, "reference_ops") as scope,
+        ):
+            wrapper = ConditioningClip(clip, reference=True, positive_only=False)
+            self.assertEqual(wrapper.encode_from_tokens_scheduled("one"), ["one"])
+            self.assertEqual(wrapper.encode_from_tokens_scheduled("two"), ["cached"])
+            self.assertEqual(cache.call_count, 1)
+            self.assertEqual(cache.call_args.args[:2], (clip, "two"))
+            self.assertEqual(calls, ["one"])
+            scope.assert_called_once_with(clip, "one")
+            self.assertEqual(cache.call_args.args[2](), ["two"])
+            self.assertEqual(calls, ["one", "two"])
+
     def test_reference_scope_is_only_for_positive_with_images(self):
         events = []
         clip = SimpleNamespace(encode_from_tokens_scheduled=lambda t: events.append(t) or [t])

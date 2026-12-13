@@ -34,16 +34,32 @@ def packed_attention(fn, q, k, v, heads, kwargs):
 
 
 @contextmanager
-def tune_attention(model, layouts):
+def tune_attention(model, layouts, *, reference=False):
     options = getattr(model, "model_options", {}).get("transformer_options")
     key = "optimized_attention_override"
     if not layouts or not isinstance(options, dict) or key in options or os.getenv("Q21_PACK_KV") == "0":
         yield
         return
+    if reference:
+        diffusion = getattr(getattr(model, "model", None), "diffusion_model", None)
+        blocks = getattr(diffusion, "transformer_blocks", ())
+        if any(
+            getattr(getattr(getattr(b, "attn", None), "comfy_attention", None), "function", None)
+            is not None
+            for b in blocks
+        ):
+            yield
+            return
     installed = layouts.attention
     options[key] = installed
     try:
-        yield
+        if reference:
+            from .prefix import tune_prefix
+
+            with tune_prefix(layouts, installed):
+                yield
+        else:
+            yield
     finally:
         if options.get(key) is installed:
             del options[key]

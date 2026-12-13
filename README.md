@@ -9,10 +9,18 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.3 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.3.zip) and extract the repository **beside** `ComfyUI_windows_portable`. Beta 3 extends Radeon optimizations to guided reference edits such as CFG 4. It includes the earlier long-prompt fix, Q8_0 acceleration and direct BF16 reads. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.4 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.4.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
+
+### Beta 4 reference edits
+
+On the tested Windows Radeon, Beta 4 changes how cached reference keys and values are joined during attention. It keeps the token order, data type and sampling settings. A log line starting with `[Q21] Verified layout ('prefix', 4128` confirms a byte comparison for that shape. The current fast path covers a 768×1376 target and a single matching reference with up to 512 extra context rows. Other shapes keep their existing attention path.
+
+For guided edits under VRAM pressure, the encoder can now load in parts. Look for `[Q21] Encoder weights`. Set `Q21_PREFIX=0` or `Q21_ENCODER_BUDGET=0` before launch to disable the respective change. See [measured results](BENCHMARKS.md) and [memory controls](PLATFORMS.md#gguf-memory-controls).
+
+For repeated edits on a private machine, `Q21_NEGATIVE_CACHE=1` opts into keeping one negative conditioning (up to 16 MiB on the CPU) per live CLIP. It requires a fully loaded, unmodified encoder and the same reference, negative token sequence and model state. Partial encoder loading bypasses this cache. Leave it off on shared servers. The 25-step measurements used the default, off.
 
 ### Larger GGUF models
 

@@ -7,12 +7,20 @@
 ComfyUI の Python 環境で `python launch.py --device cuda --probe` または `python launch.py --device xpu --probe` を実行すると、モデルなしでデバイスと演算を確認できます。Linux では `./start-linux.sh --probe` で確認し、`./start-linux.sh` で起動します。ComfyUI が隣のフォルダーにない場合は環境変数 `COMFYUI_DIR` に絶対パスを指定してください。
 
 1. ComfyUI と ComfyUI-GGUF で Qwen Image 2.1 が生成できる環境を用意します。モデルは同梱していません。拡張のフォルダー名は `custom_nodes/ComfyUI-GGUF` にします。
-2. [v0.3.0-beta.3 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.3.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。Beta 3 は CFG 4 などの参照編集にも Radeon 向けの最適化を適用します。長い指示文への対応、Q8_0 の高速化と BF16 の直接読み込みも含みます。
+2. [v0.3.0-beta.4 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.4.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
 3. 既存の生成が完了してから通常版を閉じ、`Start-QwenImage-Fast.cmd` を実行します。パッケージの追加や既存ファイルの置換は不要です。
 4. [ComfyUI](http://127.0.0.1:8188/) に workflows 内の `qwen21_normal.json` または `qwen21_image_edit.json` を読み込みます。各ローダーで手元のモデルを選び、編集時は参照画像を指定します。
 5. 実行後にコンソールの `[Q21]` とデコーダー名を確認します。生成完了後に Ctrl+C で終了し、従来の起動方法で通常版に戻せます。
 
 共有環境で画像特徴の再利用を止めるには、起動前に `Q21_VISION_CACHE=0` を設定してください。条件によって最適化が無効になる場合があります。画素一致は検証した画像に限ります。
+
+## Beta 4 の参照編集
+
+検証済みの Windows 版 Radeon では、参照画像と生成画像を照合するときのメモリ配置を変更しました。対象は画像トークンが 4128 個で、参照側の長さが 4128〜4640 の場合です。768×1376 の画像を1枚使って確認しました。`[Q21] Verified layout ('prefix', 4128` で始まるログは、その形状で最初の演算が従来の結果とビット単位で一致したことを示します。対象外の形状では従来の処理を使います。
+
+CFG 4 などの参照編集で VRAM が足りなくなりそうな場合は、エンコーダーの重みを分けて転送します。`[Q21] Encoder weights` が目印です。切り分けには、起動前に `Q21_PREFIX=0` で配置変更を、`Q21_ENCODER_BUDGET=0` でエンコーダーの上限を無効にできます。[測定結果と条件](BENCHMARKS.md)もご確認ください。
+
+個人用の環境で同じ参照画像と負の指示を繰り返し使う場合は、起動前に `Q21_NEGATIVE_CACHE=1` を設定すると負の条件を再利用できます。完全に読み込んだ未改変のエンコーダーで、画像・負のトークン列・モデルの状態が一致する場合だけが対象です。部分読み込み時は再利用しません。CLIP ごとに最大16 MiBをCPUメモリに保持するため、共有環境では既定の無効のままにしてください。25ステップの計測ではこの機能は無効です。
 
 ## 大きいモデルを使う
 

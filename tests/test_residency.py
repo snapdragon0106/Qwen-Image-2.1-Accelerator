@@ -20,6 +20,14 @@ class Patcher:
 
 
 class ResidencyTests(unittest.TestCase):
+    def test_guided_encoder_keeps_room_for_image_and_temporary_buffers(self):
+        from extensions.qwen21.residency import encoder_limit
+
+        self.assertEqual(encoder_limit(16 * GIB, 7 * GIB), 6 * GIB)
+        self.assertEqual(encoder_limit(16 * GIB, 12 * GIB), 4 * GIB)
+        for total, external in ((16 * GIB, None), (16 * GIB, 4 * GIB), (24 * GIB, 7 * GIB)):
+            self.assertIsNone(encoder_limit(total, external))
+
     def test_two_reference_conditions_leave_room_for_second_prefix(self):
         args = ("auto", 16 * GIB, 7 * GIB, True)
         self.assertEqual(choose_limit(*args, external=6 * GIB, guided=True), 4 * GIB)

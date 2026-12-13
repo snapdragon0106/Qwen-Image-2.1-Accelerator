@@ -53,6 +53,29 @@ def external_usage(model):
     return None
 
 
+def encoder_limit(total, external):
+    """Avoid spilling an 8.1 GiB visual encoder into shared graphics memory."""
+    if not 15 * GIB <= total <= 17 * GIB or external is None:
+        return None
+    remaining = total - external
+    if remaining >= 12 * GIB:
+        return None
+    return max(4 * GIB, min(7 * GIB, remaining - 3 * GIB))
+
+
+def guided_encoder_limit(patcher):
+    if os.getenv("Q21_ENCODER_BUDGET") == "0" or os.getenv("Q21_RESIDENT_GIB") == "0":
+        return None
+    try:
+        import comfy.model_management as mm
+
+        if patcher.model_size() < 8 * GIB or patcher.is_dynamic():
+            return None
+        return encoder_limit(mm.get_total_memory(patcher.load_device), external_usage(patcher))
+    except (ImportError, AttributeError, TypeError, RuntimeError, ValueError):
+        return None
+
+
 def model_limit(model, profiled, reference=True, *, guided=False):
     setting = os.getenv("Q21_RESIDENT_GIB", "auto")
     if setting == "0" or (setting == "auto" and not profiled):
@@ -86,7 +109,7 @@ def model_limit(model, profiled, reference=True, *, guided=False):
 
 
 @contextmanager
-def limit_weights(model, limit):
+def limit_weights(model, limit, *, label="Denoiser"):
     """Scope the cap to one sample. Preserve smaller budgets and eviction requests."""
     if limit is None or "partially_load" in vars(model):
         yield
@@ -100,7 +123,8 @@ def limit_weights(model, limit):
         result = original(device_to, extra_memory, force_patch_weights=force_patch_weights)
         if device_to == model.load_device:
             LOG.info(
-                "[Q21] Denoiser weights %.1f MiB resident (budget %.1f MiB)",
+                "[Q21] %s weights %.1f MiB resident (budget %.1f MiB)",
+                label,
                 model.loaded_size() / 2**20,
                 limit / 2**20,
             )

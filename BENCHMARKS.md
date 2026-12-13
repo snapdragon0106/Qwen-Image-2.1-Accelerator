@@ -20,6 +20,24 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Reference attention and encoder memory on Radeon, v0.3.0-beta.4
+
+The test changed a coat color in one synthetic portrait. Each pair used the same input bytes and graph, with Q8_0, a single reference at resolution 1024, 768×1376 output, batch 1, 25 Euler steps, simple scheduling, CFG 4, denoise 1 and a 1.5 GiB VRAM reserve. We changed the seed for the second pair and reversed the version order. Each run used a fresh server, with no node cache hits and no negative conditioning reuse. Timing includes loading, encoding, sampling and two PNG saves. Server startup and queue time are excluded.
+
+| Run order | Beta 3 (s) | Beta 4 (s) | Time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|
+| Seed 20261017, 3 then 4 | 408.751 | 259.326 | 36.6% | 0 |
+| Seed 20261018, 4 then 3 | 354.068 | 287.560 | 18.8% | 0 |
+| Mean | 381.410 | 273.443 | 28.3% | 0 |
+
+The ratio of mean times was 1.39×. Encoding through CLIP unload averaged 85.27 s and 41.86 s respectively. Sampling including denoiser loading averaged 292.21 s and 226.36 s. Beta 4 checked both attention shapes on every run. For each seed, every RGB byte matched across versions for both SaveImage and SaveImageAdvanced. Different seeds produced different images. This small sample cannot guarantee other timings or identical output on other inputs.
+
+Windows GPU counters were sampled about once per second on the RX 9060 XT. The sum of other application engine activity stayed below 5% in all 1,363 samples (observed peak 1.66%). This excludes the benchmark process and Windows desktop/system processes. No other compute job was detected. Trials with sustained background activity were excluded. An idle ComfyUI server remained open in both conditions, holding about 2.2 GiB of dedicated VRAM. A machine with more available memory may benefit less from partial encoder loading.
+
+In a separate functional check of the optional negative cache, we changed only the positive prompt for the second edit. Both Beta 4 runs used a fully loaded encoder, a 384×672 output and one step. With caching enabled, the second edit logged a hit. Both edits matched the cache-disabled outputs byte for byte in RGB. The input image and three loaders were reused on the second edit in both runs. This was a correctness check only. It contributes no timing data to the table.
+
+To test your own reference, use the same local input in both versions, reverse their order on a second seed, and compare decoded pixels. Use separate output directories and check the logs for `Verified layout ('prefix'` and `Encoder weights`. The public teapot example uses different content and may exercise different shapes.
+
 ## Guided reference edits on Radeon, v0.3.0-beta.3
 
 Beta 3 recognizes the direct Euler / simple graph for guidance values such as CFG 4. It runs both text conditions and reuses only the common vision features. It releases the reference VAE before CLIP and unloads CLIP before sampling. On the profiled 16 GiB card the weight budget leaves room for two reference prefixes. The 4128-patch projection and 4128-row BF16 layout now cover 768×1376 images. For 1070–1280 combined image and text rows the FP32 linear path uses 512 output columns, with a byte check at first use per shape per encode.

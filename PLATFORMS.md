@@ -51,6 +51,10 @@ Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and
 
 ## GGUF memory controls
 
+On the verified Windows gfx1200 profile, a guided reference edit can also cap a stock encoder of at least 8 GiB on a 15–17 GiB adapter. When the measured memory outside PyTorch leaves less than 12 GiB for PyTorch, Beta 4 subtracts 3 GiB for temporary buffers and clamps resident encoder weights to 4–7 GiB. The cap is scoped to encoding and preserves any lower native budget. It is independent of the denoiser weight limit. It trades some layer transfers for a smaller working set. The cap is skipped if the counter is unavailable, `Q21_ENCODER_BUDGET=0` or `Q21_RESIDENT_GIB=0`.
+
+The new reference attention path requires the verified Qwen and PyTorch attention sources, 32 heads, BF16, batch 1 and 4128 target rows with a 4128–4640 row prefix. Custom attention backends and preexisting overrides keep their own behavior. `Q21_PREFIX=0` disables just this path. `Q21_PACK_KV=0` also disables the earlier attention layout optimization.
+
 The automatic weight budget is scoped to one sampling call on the verified Windows gfx1200 layout path with about 16 GiB of VRAM. It applies to compatible GGUF denoisers of at least 6 GiB on recognized direct Euler / simple graphs. It uses the largest adapter memory counter on single-GPU ROCm setups and discounts PyTorch's reserved pool. This estimate can change as applications start or stop. Without a usable counter, the profile limits resident weights to 8.5 GiB. The loader can choose less.
 
 With a usable counter, the budget leaves 1.75 GiB for text-only generation, 3.5 GiB for CFG 1 reference edits and 6 GiB for other supported reference edits, subject to a 1 GiB minimum and an 8.5 GiB maximum for resident weights. Guided edits may need separate positive and negative reference caches. The engine preserves their precision. These figures are estimates and cannot guarantee that the driver will avoid shared memory.

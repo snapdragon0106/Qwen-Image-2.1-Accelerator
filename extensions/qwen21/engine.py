@@ -179,10 +179,14 @@ class ConditioningClip:
             self.before_encode()
         start = perf_counter()
         if self.reference:
+            from .negative_cache import encode_negative
             from .reference import reference_ops
 
-            with reference_ops(self.clip, tokens):
-                result = self.clip.encode_from_tokens_scheduled(tokens)
+            def encode():
+                with reference_ops(self.clip, tokens):
+                    return self.clip.encode_from_tokens_scheduled(tokens)
+
+            result = encode() if first else encode_negative(self.clip, tokens, encode)
         else:
             result = self.clip.encode_from_tokens_scheduled(tokens)
         if first:
@@ -355,7 +359,7 @@ def install():
                 model, model_limit(model, profiled, HAS_REFERENCE.get(), guided=cfg not in (None, 1))
             ),
             scoped_weights(diffusion, dispatch, layouts),
-            tune_attention(model, layouts),
+            tune_attention(model, layouts, reference=HAS_REFERENCE.get()),
         ):
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
@@ -410,6 +414,7 @@ def install():
             @classmethod
             def execute(cls, clip, prompt, negative_prompt, vae=None, resolution=1024, images=None):
                 from .layout import supported
+                from .residency import guided_encoder_limit, limit_weights
 
                 cfg = DIRECT_CFG.get()
                 device = getattr(getattr(clip, "patcher", None), "load_device", None)
@@ -425,19 +430,25 @@ def install():
                             from .staging import release_vae
 
                             before_encode = partial(release_vae, mm, clip, vae)
-                        return base.execute(
-                            ConditioningClip(
-                                clip,
-                                before_encode,
-                                reference=bool(active and images),
-                                positive_only=cfg == 1,
-                            ),
-                            prompt,
-                            negative_prompt,
-                            vae=vae,
-                            resolution=resolution,
-                            images=images,
+                        budget = (
+                            guided_encoder_limit(clip.patcher)
+                            if active and images and cfg != 1
+                            else None
                         )
+                        with limit_weights(getattr(clip, "patcher", None), budget, label="Encoder"):
+                            return base.execute(
+                                ConditioningClip(
+                                    clip,
+                                    before_encode,
+                                    reference=bool(active and images),
+                                    positive_only=cfg == 1,
+                                ),
+                                prompt,
+                                negative_prompt,
+                                vae=vae,
+                                resolution=resolution,
+                                images=images,
+                            )
                 return base.execute(
                     clip, prompt, negative_prompt, vae=vae, resolution=resolution, images=images
                 )
