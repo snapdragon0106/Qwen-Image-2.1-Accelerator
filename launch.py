@@ -13,6 +13,25 @@ ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "engine.yaml"
 
 
+def detect(torch):
+    """Match ComfyUI's XPU priority. PyTorch exposes ROCm via torch.cuda."""
+    if getattr(torch, "xpu", None) is not None and torch.xpu.is_available():
+        return "xpu"
+    if torch.cuda.is_available():
+        return "rocm" if torch.version.hip else "cuda"
+    return "cpu"
+
+
+def resolve(requested, detected, backend):
+    if requested not in ("auto", detected):
+        raise ValueError(
+            f"Requested {requested}, PyTorch detected {detected}. Check your driver and PyTorch build."
+        )
+    if backend == "hip" and detected != "rocm":
+        raise ValueError("HIP requires PyTorch ROCm. Use --backend portable.")
+    return backend if detected == "rocm" else "portable"
+
+
 def command(comfy, port, *, radeon, stock=False, browser=True, output=None, run_dir=None, cpu=False):
     if not 1 <= port <= 65535:
         raise ValueError("ポート番号が範囲外です")
@@ -79,7 +98,18 @@ def check_install(comfy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--comfy", required=True, type=Path)
+    parser.add_argument("--comfy", type=Path)
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cuda", "xpu", "rocm", "cpu"),
+        default="auto",
+        help="Require a specific PyTorch runtime or use ComfyUI's default",
+    )
+    parser.add_argument(
+        "--probe",
+        action="store_true",
+        help="Check hardware and decode synthetic weights without ComfyUI",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--port", type=int, default=8188)
     parser.add_argument("--backend", choices=("auto", "hip", "portable"), default="auto")
@@ -89,17 +119,40 @@ def main():
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if args.cpu and args.device not in ("auto", "cpu"):
+        parser.error("--cpu conflicts with the requested accelerator")
+    requested = "cpu" if args.cpu else args.device
+    import torch
+
+    detected = "cpu" if requested == "cpu" else detect(torch)
+    try:
+        args.backend = resolve(requested, detected, args.backend)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.radeon and detected not in ("rocm", "cpu"):
+        parser.error("--radeon requires ROCm")
+    print(f"[Q21] PyTorch {torch.__version__}, device={detected}, backend={args.backend}", flush=True)
+    if args.probe:
+        sys.path.insert(0, str(ROOT))
+        from extensions.qwen21.probe import probe
+
+        probe(detected, args.backend)
+        return 0
+    if not args.comfy:
+        parser.error("--comfy is required to launch ComfyUI")
+    if detected == "cpu" and requested == "auto" and not args.check:
+        parser.error("No supported GPU detected. Use --cpu explicitly to run on CPU.")
     comfy = args.comfy.resolve()
     check_install(comfy)
     torch_version = version("torch")
-    radeon = args.radeon or "rocm" in torch_version.lower()
+    radeon = detected == "rocm"
     cmd = command(
         comfy,
         args.port,
         radeon=radeon,
         browser=not args.no_browser,
         output=args.output.resolve() if args.output else None,
-        cpu=args.cpu,
+        cpu=detected == "cpu",
     )
     env = environment(args.backend)
     if args.keep_negative:

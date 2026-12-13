@@ -8,7 +8,10 @@ BLOCK_BYTES = {"Q4_K": 144, "Q6_K": 210}
 
 
 class PortableDecoder:
-    def __init__(self, device):
+    def __init__(self, device, block_limit=32768):
+        if block_limit < 1:
+            raise ValueError("block_limit must be positive")
+        self.block_limit = block_limit
         shifts = torch.tensor([0, 2, 4, 6], device=device, dtype=torch.uint8)
         self.device = shifts.device
         self.pairs = shifts.view(1, 1, 4, 1)
@@ -28,8 +31,16 @@ class PortableDecoder:
         if tail or not n or math.prod(shape) != n * 256:
             raise ValueError("GGUF block size / output shape mismatch")
         blocks = data.view(n, BLOCK_BYTES[kind])
-        result = self._q4(blocks) if kind == "Q4_K" else self._q6(blocks)
-        return result.view(shape).to(dtype)
+        unpack = self._q4 if kind == "Q4_K" else self._q6
+        if n <= self.block_limit:
+            return unpack(blocks).view(shape).to(dtype)
+        # Independent super-blocks. Limit temporary GPU allocations to one
+        # tile, even when a whole projection must be materialized in FP32.
+        result = torch.empty((n, 256), dtype=dtype, device=data.device)
+        for start in range(0, n, self.block_limit):
+            tile = slice(start, start + self.block_limit)
+            result[tile].copy_(unpack(blocks[tile]).view(-1, 256))
+        return result.view(shape)
 
     def _q4(self, blocks):
         n = blocks.shape[0]

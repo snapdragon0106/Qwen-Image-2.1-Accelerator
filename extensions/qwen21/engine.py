@@ -58,7 +58,7 @@ def stage_models(mm, clip, has_images=True):
     patcher = getattr(clip, "patcher", None)
     device = getattr(patcher, "load_device", None)
     if (
-        getattr(device, "type", None) != "cuda"
+        getattr(device, "type", None) not in ("cuda", "xpu")
         or not hasattr(mm, "unload_model_and_clones")
         or mm.get_total_memory(device) > 20 * 1024**3
     ):

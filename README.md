@@ -4,7 +4,7 @@
 
 A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It accelerates Q4_K and Q6_K weight decoding with HIP, manages VRAM between stages and reuses visual features when the same image is edited again. It keeps your sampling steps, resolution and model files intact.
 
-**Beta · tested on Windows 11 with a Radeon RX 9060 XT 16 GB.** This is an independent project. Other GPUs and operating systems are unverified. The portable PyTorch backend is experimental.
+**Beta · tested on Windows 11 with a Radeon RX 9060 XT 16 GB.** This is an independent project. [NVIDIA CUDA, Intel XPU and Linux setup](PLATFORMS.md) is experimental. GPU generation on those targets still needs hardware testing.
 
 ## Start with a working ComfyUI setup
 
@@ -23,7 +23,7 @@ python launch.py --comfy ../ComfyUI --check
 python launch.py --comfy ../ComfyUI --backend auto
 ```
 
-The launcher binds to localhost. `--check` validates paths only. Try `--backend portable` to bypass HIPRTC or `--keep-negative` to retain both conditioning passes. Use `--port 8189` if needed.
+The launcher binds to localhost. `--check` validates paths and reports the PyTorch runtime. `--probe` checks the decoder without model files. Try `--backend portable` to bypass HIPRTC or `--keep-negative` to retain both conditioning passes. Use `--port 8189` if needed.
 
 ### Scope and limitations
 
