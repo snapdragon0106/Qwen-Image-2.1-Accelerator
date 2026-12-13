@@ -49,6 +49,21 @@ Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and
 
 [Report results](https://github.com/snapdragon0106/qwen-image-21-radeon/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
 
+## Beta 7 Radeon kernels
+
+After starting the new launcher, check that `[Q21] Engine loaded` includes `Beta 7`. The two new HIP kernels are specific to Windows, Radeon gfx1200, PyTorch `2.9.1+rocm7.2.1` and BF16 inference without autocast. They require HIPRTC and the verified ComfyUI Qwen and attention implementations. The portable backend skips these kernels.
+
+Use Q8_0 with one matching reference, batch 1, a direct Euler / simple sampler, CFG above 1 and 4128 image tokens (for example, 768×1376). Leave `Q21_RESIDENT_GIB=auto`. The [host cache conditions](#gguf-memory-controls) must be met and the weight budget must change. Check for `[Q21] Native host prefix cache, unchanged precision`. The 4096-token case can still use that cache. The two new operations require 4128 target rows.
+
+| Log entry | Operation |
+|---|---|
+|`Verified layout ('join'`|Copies the BF16 bits of the 4128–4640 cached rows and the 4128 current rows directly into head order, preserving token order for each of the 32 attention heads.|
+|`Verified layout ('SwiGLU'`|Looks up PyTorch's SiLU result for each BF16 gate value, preserving BF16 rounding before the FP32 multiply and the final conversion to BF16. This requires the stock, unfused feed-forward module.|
+
+At first use for each operation and shape in a sampling run, the engine checks every output byte against the previous implementation. A mismatch disables that optimization for the shape. These checks apply to individual operations. See [benchmarks](BENCHMARKS.md) for comparisons of decoded images.
+
+Set `Q21_BLOCKS=0` before starting ComfyUI to disable both kernels without changing cache placement. The separate `Q21_GPU_PREFIX=0` switch disables the partial GPU cache introduced in Beta 6.1. The kernels can still run when all reference blocks are in system RAM. Disabling the host policy with `Q21_HOST_PREFIX=0` also bypasses the new kernels.
+
 ## GGUF memory controls
 
 On the verified Windows gfx1200 profile, a guided reference edit can also cap a stock encoder of at least 8 GiB on a 15–17 GiB adapter. When the measured memory outside PyTorch leaves less than 12 GiB for PyTorch, Beta 4 subtracts 3 GiB for temporary buffers and clamps resident encoder weights to 4–7 GiB. The cap is scoped to encoding and preserves any lower native budget. It is independent of the denoiser weight limit. It trades some layer transfers for a smaller working set. The cap is skipped if the counter is unavailable, `Q21_ENCODER_BUDGET=0` or `Q21_RESIDENT_GIB=0`.

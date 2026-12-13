@@ -34,6 +34,15 @@ def packed_attention(fn, q, k, v, heads, kwargs):
 
 
 @contextmanager
+def tune_sampler(model, layouts, *, reference, blocks):
+    from .blocks import tune_blocks
+
+    # Both integrations verify the native function before attention replaces it.
+    with tune_blocks(model, layouts, blocks), tune_attention(model, layouts, reference=reference):
+        yield
+
+
+@contextmanager
 def tune_attention(model, layouts, *, reference=False):
     options = getattr(model, "model_options", {}).get("transformer_options")
     key = "optimized_attention_override"
@@ -70,6 +79,7 @@ class Layouts:
         self.checked = set()
         self.disabled = set()
         self.target = None
+        self.blocks = None
         self.applied = False
         self.transpose = os.getenv("Q21_TRANSPOSE") != "0"
 

@@ -47,14 +47,16 @@ def _check(status, operation):
         raise RuntimeError(f"{operation} failed ({status})")
 
 
-def _compile(arch):
+def _compile(arch, filename="dequant.hip"):
     rtc = _library("hiprtc")
     create = _bind(rtc, "hiprtcCreateProgram", P_PTR, CSTR, CSTR, ct.c_int, PTR, PTR)
     destroy = _bind(rtc, "hiprtcDestroyProgram", P_PTR)
     compile_program = _bind(rtc, "hiprtcCompileProgram", PTR, ct.c_int, ct.POINTER(CSTR))
-    source = Path(__file__).with_name("dequant.hip").read_bytes()
+    source = Path(__file__).with_name(filename).read_bytes()
     prog = PTR()
-    _check(create(ct.byref(prog), source, b"dequant.hip", 0, None, None), "hiprtcCreateProgram")
+    _check(
+        create(ct.byref(prog), source, filename.encode("ascii"), 0, None, None), "hiprtcCreateProgram"
+    )
     try:
         flags = (CSTR * 2)(f"--gpu-architecture={arch}".encode("ascii"), b"-ffp-contract=off")
         status = compile_program(prog, len(flags), flags)

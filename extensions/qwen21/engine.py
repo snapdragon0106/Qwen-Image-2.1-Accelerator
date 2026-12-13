@@ -342,7 +342,7 @@ def install():
             or getattr(model, "patches", None)
         ):
             return original(model, *args, **kwargs)
-        from .layout import Layouts, supported, tune_attention
+        from .layout import Layouts, supported, tune_sampler
         from .residency import limit_weights, model_limit, sampling_budget
 
         start = perf_counter()
@@ -362,7 +362,7 @@ def install():
             sampling_budget(model, limit, host_args) as budget,
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
-            tune_attention(model, layouts, reference=reference),
+            tune_sampler(model, layouts, reference=reference, blocks=budget != limit),
         ):
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
@@ -459,4 +459,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 6.1", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 7", os.environ.get("Q21_BACKEND", "auto"))

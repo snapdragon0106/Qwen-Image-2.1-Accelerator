@@ -20,6 +20,25 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Q8_0 reference editing on Radeon, v0.3.0-beta.7
+
+Beta 7 combines the key/value join with the attention layout change. A second HIP kernel uses PyTorch's BF16 SiLU values to preserve the intermediate rounding in SwiGLU. Both operations passed the first-use byte comparisons during both edits. Set `Q21_BLOCKS=0` before launch to keep the Beta 6.1 operations and the same cache policy.
+
+| Prompt and seed | Sampling 6.1 (s) | Sampling 7 (s) | Total 6.1 (s) | Total 7 (s) | Total time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|---:|---:|
+| 1162 chars, 20261018 | 119.275 | 116.996 | 165.302 | 160.836 | 2.7% | 0 |
+| 807 chars, 20261017 | 118.820 | 115.967 | 163.488 | 161.261 | 1.4% | 0 |
+| Mean | 119.05 | 116.48 | 164.40 | 161.05 | 2.0% | 0 |
+
+Sampling includes denoiser loading. Mean sampling time fell by 2.57 s (2.2%). Total time covers execution through PNG saving, excluding server startup and queue time. Encoding and other stages also vary, so the full 3.35 s difference cannot be attributed to the kernels. There was one run per version per input.
+
+The two edits changed the clothing color and background in the same portrait. Each pair used identical inputs, graph and seed. Both save nodes matched across versions after RGB decoding. The longer prompt ran on Beta 6.1 first, the shorter on Beta 7 first. Each run started one fresh ComfyUI process without reusing node outputs.
+
+- Windows 11, RX 9060 XT 16 GB, 32 GB system RAM, PyTorch 2.9.1+rocm7.2.1, Q8_0, one reference at resolution 1024, output 768×1376, batch 1, CFG 4, 25 Euler steps, simple schedule, denoise 1, 1.5 GiB VRAM reserve.
+- Both versions kept 7367.9 MiB of denoiser weights and ten reference blocks per conditioning slot on the GPU. Median dedicated memory in table order was 12180 → 12236 MiB, 12138 → 12396 MiB from 75 s after start to 7 s before completion.
+- Across 686 GPU samples, other applications peaked at 1.455% excluding Windows desktop and system activity. No competing GPU compute job was detected.
+- The new kernels target eligible reference edits only. This test does not measure text-only generation.
+
 ## Q8_0 reference editing on Radeon, v0.3.0-beta.6.1
 
 With enough dedicated VRAM available after loading the denoiser, Beta 6.1 keeps up to ten blocks of BF16 keys and values per conditioning slot on the GPU. The remaining blocks stay in host RAM. The GPU allocation uses one contiguous buffer per slot. Set `Q21_GPU_PREFIX=0` before launching to restore the Beta 6 placement policy.

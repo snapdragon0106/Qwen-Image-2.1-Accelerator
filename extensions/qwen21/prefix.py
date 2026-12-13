@@ -34,6 +34,16 @@ def joined(prefix, current):
     return torch.cat((prefix.transpose(1, 2), current.transpose(1, 2)), dim=2)
 
 
+def pack(layouts, prefix, current):
+    if layouts.blocks is None:
+        return joined(prefix, current)
+    return layouts.checked_call(
+        ("join", prefix.shape[1], current.shape[1]),
+        lambda: layouts.blocks.join(prefix, current),
+        lambda: joined(prefix, current),
+    )
+
+
 @contextmanager
 def replace_factory(module, layouts, installed):
     original = module.prefix_cached_attention
@@ -63,8 +73,8 @@ def replace_factory(module, layouts, installed):
             def fast():
                 return backend(
                     qt.transpose(1, 2),
-                    joined(prefix_k, kt),
-                    joined(prefix_v, vt),
+                    pack(layouts, prefix_k, kt),
+                    pack(layouts, prefix_v, vt),
                     heads,
                     skip_reshape=True,
                     transformer_options=transformer_options,

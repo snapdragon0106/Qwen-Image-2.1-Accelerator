@@ -7,16 +7,20 @@
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
-2. 下载 [v0.3.0-beta.6.1 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.1.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
+2. 下载 [v0.3.0-beta.7 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.7.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
 3. 等待现有任务完成后关闭原服务，运行 `Start-QwenImage-Fast.cmd`。无需重新安装依赖。
 4. 在[本地界面](http://127.0.0.1:8188/)中导入 workflows 目录下的 `qwen21_normal.json` 或 `qwen21_image_edit.json`。选择本地模型和参考图。运行后查看控制台中的 `[Q21]` 日志。
 5. 任务完成后按 Ctrl+C 退出。使用原启动程序即可恢复普通模式。
 
 仅在 CFG 为 1 且满足条件时才会省略负向提示词。使用经过验证的 Windows gfx1200 配置和直接连接的 Euler / simple 采样器时，日志中的 `[Q21] Direct CFG=4, encoding both` 表示正向和负向提示词分别编码，可共用同一张参考图的图像特征。共享环境可在启动前设置 `Q21_VISION_CACHE=0` 禁用图像特征缓存。像素一致性仅在测试样本中得到验证。
 
-## Beta 6.1 参考图编辑
+## Beta 7 参考图编辑
 
-升级后请从新解压的目录启动，并确认 `[Q21] Engine loaded` 日志行中出现 `Beta 6.1`。详见[测试条件与结果](BENCHMARKS.md)。
+从新解压的目录启动，确认 `[Q21] Engine loaded` 日志行中出现 `Beta 7`。要使用新的 HIP 内核，请在 `UnetLoaderGGUF` 中选择 Q8_0。适用环境为 Windows、Radeon 16 GB（gfx1200）和 PyTorch `2.9.1+rocm7.2.1`。使用一张参考图编辑时，CFG 须大于 1，图像标记数为 4128，例如输出 768×1376。程序还须自动选用系统内存缓存并调整权重上限。
+
+一个内核将参考图缓存与当前图像的键和值直接按注意力头的顺序拼接。另一个内核使用 PyTorch 的 BF16 SiLU 结果计算 SwiGLU 乘积，保留中间步骤的舍入。请查看 `[Q21] Verified layout ('join'` 和 `[Q21] Verified layout ('SwiGLU'` 日志。程序会逐字节核对每种形状的首次计算结果，如不一致则恢复原有算法。启动前设置 `Q21_BLOCKS=0` 可关闭两个新内核，并保留原有缓存策略。详见[适用条件与设置](PLATFORMS.md#beta-7-radeon-kernels)和[测试结果](BENCHMARKS.md)。
+
+## Beta 6.1 引入的参考图缓存布局
 
 在经过验证的 Windows Radeon 16 GB 配置上，使用 Q8_0 编辑参考图并满足条件时，程序可将正负条件各自的参考图键值缓存从第一层起**最多保留 10 层**在显存中。其余层保留在系统内存中，所有缓存均保持 BF16 精度。正负条件各保留 10 层时，合计额外占用约 1.3 GiB 专用显存，可减少采样期间的数据传输。
 

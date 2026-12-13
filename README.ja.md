@@ -7,16 +7,20 @@
 ComfyUI の Python 環境で `python launch.py --device cuda --probe` または `python launch.py --device xpu --probe` を実行すると、モデルなしでデバイスと演算を確認できます。Linux では `./start-linux.sh --probe` で確認し、`./start-linux.sh` で起動します。ComfyUI が隣のフォルダーにない場合は環境変数 `COMFYUI_DIR` に絶対パスを指定してください。
 
 1. ComfyUI と ComfyUI-GGUF で Qwen Image 2.1 が生成できる環境を用意します。モデルは同梱していません。拡張のフォルダー名は `custom_nodes/ComfyUI-GGUF` にします。
-2. [v0.3.0-beta.6.1 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.1.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
+2. [v0.3.0-beta.7 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.7.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
 3. 既存の生成が完了してから通常版を閉じ、`Start-QwenImage-Fast.cmd` を実行します。パッケージの追加や既存ファイルの置換は不要です。
 4. [ComfyUI](http://127.0.0.1:8188/) に workflows 内の `qwen21_normal.json` または `qwen21_image_edit.json` を読み込みます。各ローダーで手元のモデルを選び、編集時は参照画像を指定します。
 5. 実行後にコンソールの `[Q21]` とデコーダー名を確認します。生成完了後に Ctrl+C で終了し、従来の起動方法で通常版に戻せます。
 
 共有環境で画像特徴の再利用を止めるには、起動前に `Q21_VISION_CACHE=0` を設定してください。条件によって最適化が無効になる場合があります。画素一致は検証した画像に限ります。
 
-## Beta 6.1 の参照編集
+## Beta 7 の参照編集
 
-更新時は新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 6.1` と表示されることを確認してください。[測定条件と結果](BENCHMARKS.md)もご覧ください。
+新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 7` と表示されることを確認します。新しい HIP カーネルを使うには、`UnetLoaderGGUF` で Q8_0 を選びます。対象は Windows、Radeon 16 GB（gfx1200）、PyTorch `2.9.1+rocm7.2.1` で、参照画像 1 枚、CFG が 1 より大きく、768×1376 など画像トークンが 4128 個の編集です。参照キャッシュのメインメモリへの自動配置が選ばれ、重みの上限が調整された場合に有効になります。
+
+一方のカーネルは参照側と生成側のキーと値を注意機構のヘッド順に直接連結します。もう一方は PyTorch の BF16 版 SiLU の値を使い、途中の丸めを保ったまま SwiGLU の乗算を行います。`[Q21] Verified layout ('join'` と `[Q21] Verified layout ('SwiGLU'` が確認の目印です。形状ごとに初回の結果を全バイト照合し、不一致時は従来の計算に戻ります。起動前に `Q21_BLOCKS=0` を設定すると、従来のキャッシュ配置を保ったまま両カーネルを無効にできます。[適用条件と設定](PLATFORMS.md#beta-7-radeon-kernels)・[測定結果](BENCHMARKS.md)
+
+## Beta 6.1 からの参照キャッシュ配置
 
 検証済みの Windows 版 Radeon 16 GB で条件を満たす Q8_0 の参照編集では、正負の条件ごとに参照画像のキーと値を**先頭から最大10層分**まで GPU に残します。残りはメインメモリに置き、いずれも BF16 の精度を保ちます。各10層の場合は専用 VRAM を合計約 1.3 GiB 追加で使い、生成中の転送を減らします。
 
