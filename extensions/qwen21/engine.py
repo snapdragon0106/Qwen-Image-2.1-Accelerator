@@ -343,7 +343,7 @@ def install():
         ):
             return original(model, *args, **kwargs)
         from .layout import Layouts, supported, tune_attention
-        from .residency import limit_weights, model_limit
+        from .residency import limit_weights, model_limit, sampling_budget
 
         start = perf_counter()
         cfg = DIRECT_CFG.get()
@@ -354,12 +354,15 @@ def install():
 
             prefetch.request(diffusion)
         dispatch = Dispatch(layouts)
+        guided = cfg not in (None, 1)
+        reference = HAS_REFERENCE.get()
+        limit = model_limit(model, profiled, reference, guided=guided)
+        host_args = args if profiled and reference and guided else ()
         with (
-            limit_weights(
-                model, model_limit(model, profiled, HAS_REFERENCE.get(), guided=cfg not in (None, 1))
-            ),
+            sampling_budget(model, limit, host_args) as budget,
+            limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
-            tune_attention(model, layouts, reference=HAS_REFERENCE.get()),
+            tune_attention(model, layouts, reference=reference),
         ):
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
@@ -456,4 +459,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 6", os.environ.get("Q21_BACKEND", "auto"))

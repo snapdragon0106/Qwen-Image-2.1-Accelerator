@@ -108,6 +108,139 @@ def model_limit(model, profiled, reference=True, *, guided=False):
         return None
 
 
+def host_ready(cache_bytes):
+    """Leave ComfyUI's RAM headroom intact even after allocating both BF16 slots."""
+    from comfy import memory_management, system_memory
+
+    from .prefix import verified_module
+
+    if verified_module() is None:
+        return False
+    reserve = max(2 * GIB, memory_management.RAM_CACHE_HEADROOM // 2)
+    target = cache_bytes + reserve + GIB
+    available = system_memory.virtual_memory_available()
+    LOG.info(
+        "[Q21] Host RAM available %.0f MiB, prefix needs %.0f MiB (%.0f MiB with headroom)",
+        available / 2**20,
+        cache_bytes / 2**20,
+        target / 2**20,
+    )
+    if available >= target:
+        return True
+    release = getattr(memory_management, "extra_ram_release", None)
+    if (
+        callable(release)
+        and callable(getattr(memory_management, "extra_ram_release_callback", None))
+        and os.getenv("Q21_RAM_RETRY", "1") == "1"
+    ):
+        import gc
+
+        # At KSampler entry the encoder is finished. ComfyUI retains pending
+        # graph dependencies independently of its reusable node outputs.
+        for active in (False, True):
+            release(target, free_active=active)
+            if active:
+                gc.collect()
+            # Eviction estimates do not include all of CLIP's backing storage.
+            available = system_memory.virtual_memory_available()
+            LOG.info(
+                "[Q21] RAM after %s cache release %.0f MiB",
+                "current" if active else "inactive",
+                available / 2**20,
+            )
+            if available >= target:
+                return True
+    LOG.info("[Q21] Keeping original prefix placement: insufficient host RAM")
+    return False
+
+
+def prefix_bytes(base, args):
+    """Recognize the stock sampler's two single-image conditioning lists."""
+    import torch
+
+    if len(args) != 8 or args[2] <= 1 or args[3:5] != ("euler", "simple"):
+        return None
+    if base.get_dtype_inference() is not torch.bfloat16:
+        return None
+    diffusion = base.diffusion_model
+    blocks = diffusion.transformer_blocks
+    if len(blocks) != 32 or diffusion.inner_dim != 4096:
+        return None
+    if blocks[0].attn.to_q.weight.tensor_type.name != "Q8_0":
+        return None
+    shape = args[7]["samples"].shape
+    if len(shape) != 4 or shape[:2] != (1, 64) or shape[2] * shape[3] not in (4096, 4128):
+        return None
+    lengths = []
+    for branch in args[5:7]:
+        if len(branch) != 1:
+            return None
+        text, metadata = branch[0]
+        refs = metadata["reference_latents"]
+        if len(refs) != 1 or refs[0].shape != shape:
+            return None
+        if len(text.shape) != 3 or text.shape[0] != 1 or not 1 <= text.shape[1] <= 512:
+            return None
+        lengths.append(text.shape[1])
+    # Equal lengths may be batched together depending on available VRAM.
+    # Leave that decision and the original arithmetic shapes untouched.
+    if lengths[0] == lengths[1]:
+        return None
+    tokens = 2 * shape[2] * shape[3] + sum(lengths)
+    # K and V, two bytes per element. No change to the native cache dtype.
+    return tokens * len(blocks) * diffusion.inner_dim * 2 * 2
+
+
+@contextmanager
+def sampling_budget(model, limit, args):
+    """Use ComfyUI's own host cache and staging buffers only on a verified guided path."""
+    key = "qwen_image21_cache"
+    settings = getattr(model, "model_options", None)
+    options = settings.get("transformer_options") if isinstance(settings, dict) else None
+    enabled = (
+        limit is not None
+        and 2 * GIB <= limit < 6 * GIB
+        and os.getenv("Q21_RESIDENT_GIB", "auto") == "auto"
+        and os.getenv("Q21_HOST_PREFIX", "1") == "1"
+        and os.getenv("Q21_PREFIX") != "0"
+        and os.getenv("Q21_REFERENCE") != "0"
+        and isinstance(options, dict)
+        and key not in options
+        and "optimized_attention_override" not in options
+    )
+    try:
+        size = prefix_bytes(model.model, args) if enabled else None
+        use_host = size is not None and host_ready(size)
+    except (
+        AttributeError,
+        ImportError,
+        IndexError,
+        KeyError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ):
+        use_host = False
+    if not use_host:
+        yield limit
+        return
+
+    # The guided limit reserves 6 GiB for activations and both K/V slots.
+    # With both slots in RAM, retain at least 4 GiB for scratch and staging.
+    # A 7.5 GiB ceiling can fit the whole Q8_0 denoiser on an idle 16 GiB card.
+    ceiling_mib = 7680 if os.getenv("Q21_HOST_WEIGHTS", "1") == "1" else 4608
+    budget = min(limit + 2 * GIB, ceiling_mib * 2**20)
+    policy = {"device": "cpu", "dtype": "default"}
+    options[key] = policy
+    try:
+        LOG.info("[Q21] Native host prefix cache, unchanged precision")
+        yield budget
+    finally:
+        if options.get(key) is policy:
+            del options[key]
+
+
 @contextmanager
 def limit_weights(model, limit, *, label="Denoiser"):
     """Scope the cap to one sample. Preserve smaller budgets and eviction requests."""

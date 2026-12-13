@@ -117,13 +117,13 @@ class ReferenceTests(unittest.TestCase):
     def test_large_reference_schedule_boundaries(self):
         weight = torch.empty(4096, 4096, device="meta")
         with patch.object(ref, "_fp32", return_value=True):
-            for rows in (769, 1069, 1070, 1163, 1202, 1280, 1281):
+            for rows in (769, 1069, 1070, 1163, 1202, 1280, 1281, 1286, 1408, 1558, 1559):
                 with self.subTest(rows=rows):
                     x = torch.empty(1, rows, 4096, device="meta")
                     ops = ref.ReferenceOps()
                     with patch.object(ops.layouts, "checked_call") as checked, ops:
                         F.linear(x, weight)
-                    self.assertEqual(checked.called, 1070 <= rows <= 1280)
+                    self.assertEqual(checked.called, 1070 <= rows <= 1558)
                     if checked.called:
                         with patch.object(F, "linear", wraps=F.linear) as linear:
                             ref.tiled(x, weight)
@@ -162,7 +162,23 @@ class ReferenceTests(unittest.TestCase):
                 spy.assert_called_once()
             for n, k in ref.LINEARS:
                 w = torch.randn(n, k, device="cuda")
-                for rows in (576, 577, 642, 704, 705, 734, 768, 1070, 1163, 1202, 1280):
+                for rows in (
+                    576,
+                    577,
+                    642,
+                    704,
+                    705,
+                    734,
+                    768,
+                    1070,
+                    1163,
+                    1202,
+                    1280,
+                    1281,
+                    1286,
+                    1408,
+                    1558,
+                ):
                     with self.subTest(rows=rows, n=n, k=k):
                         x = torch.randn(1, rows, k, device="cuda")
                         y = F.linear(x, w)
@@ -171,7 +187,7 @@ class ReferenceTests(unittest.TestCase):
                         self.assertIn(("reference", rows, n, k), ops.layouts.checked)
                         self.assertTrue(torch.equal(y.view(torch.uint8), z.view(torch.uint8)))
                         # Verify a different input after the first-call guard has run.
-                        if rows in (734, 1202):
+                        if rows in (734, 1202, 1286, 1558):
                             x = torch.randn_like(x)
                             y = F.linear(x, w)
                             with ops:

@@ -9,16 +9,34 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.4 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.4.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.6 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
 
-### Beta 4 reference edits
+### Beta 6 reference edits
+
+On the tested RX 9060 XT, two Q8_0 edits averaged **167.93 seconds**, down 9.0% from 184.60 seconds with the internal Beta 5.1 build. Both edits matched the earlier outputs pixel for pixel. Text-only timing was similar. See [test conditions and limitations](BENCHMARKS.md). When upgrading, start the launcher in the newly extracted folder and check for `Beta 6` in the `[Q21] Engine loaded` line.
+
+The first public release since Beta 4 includes the memory changes from Beta 5 and 5.1. ComfyUI can keep both reference key/value caches in system RAM at BF16 precision, leaving room for up to 7.5 GiB of denoiser weights on the GPU. The log shows `[Q21] Native host prefix cache, unchanged precision` and the actual `Denoiser weights` in MiB. Longer edits with 1281–1558 combined image and text rows now use tiled FP32 projections when the first byte comparison for that shape passes.
+
+The automatic cache placement requires a verified Windows Radeon configuration, Q8_0, a direct Euler / simple sampler, CFG above 1, batch 1 and a single reference matching the output latent shape. The image must have 4096 or 4128 tokens. Encoded positive and negative text lengths must differ and each must be at most 512 tokens. The initial automatic weight budget must be at least 2 GiB and below 6 GiB.
+
+Allow about 4 GiB of free system RAM for the cache plus at least 3 GiB of headroom. If RAM runs low, the engine asks ComfyUI to release inactive cache entries, then reusable outputs from the current run if needed. Later runs may reload models or recompute nodes. Saved images and workflows stay intact. If RAM remains low or you set a manual weight budget, the engine keeps the original cache placement.
+
+Set these environment variables before launch to troubleshoot memory pressure.
+
+| Setting | Effect |
+|---|---|
+|`Q21_HOST_WEIGHTS=0`|Restore the 4.5 GiB ceiling while keeping the system RAM cache. Try this if other apps compete for VRAM.|
+|`Q21_RAM_RETRY=0`|Skip cache eviction and the RAM recheck.|
+|`Q21_HOST_PREFIX=0`|Disable automatic placement of the reference cache in system RAM and the associated weight budget change.|
+
+### Attention and encoder controls
 
 On the tested Windows Radeon, Beta 4 changes how cached reference keys and values are joined during attention. It keeps the token order, data type and sampling settings. A log line starting with `[Q21] Verified layout ('prefix', 4128` confirms a byte comparison for that shape. The current fast path covers a 768×1376 target and a single matching reference with up to 512 extra context rows. Other shapes keep their existing attention path.
 
-For guided edits under VRAM pressure, the encoder can now load in parts. Look for `[Q21] Encoder weights`. Set `Q21_PREFIX=0` or `Q21_ENCODER_BUDGET=0` before launch to disable the respective change. See [measured results](BENCHMARKS.md) and [memory controls](PLATFORMS.md#gguf-memory-controls).
+For guided edits under VRAM pressure, the encoder can load in parts. Look for `[Q21] Encoder weights`. Set `Q21_PREFIX=0` to disable the attention change and automatic reference cache placement, or `Q21_ENCODER_BUDGET=0` to disable the encoder cap. See [memory controls](PLATFORMS.md#gguf-memory-controls).
 
 For repeated edits on a private machine, `Q21_NEGATIVE_CACHE=1` opts into keeping one negative conditioning (up to 16 MiB on the CPU) per live CLIP. It requires a fully loaded, unmodified encoder and the same reference, negative token sequence and model state. Partial encoder loading bypasses this cache. Leave it off on shared servers. The 25-step measurements used the default, off.
 

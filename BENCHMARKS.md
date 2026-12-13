@@ -20,6 +20,27 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Q8_0 reference editing on Radeon, v0.3.0-beta.6
+
+Beta 6 includes the system RAM cache introduced in the internal Beta 5 build and the memory recheck from Beta 5.1. The table compares **Beta 6 with the internal Beta 5.1 build**. Beta 4 was the previous public release. The older measurements below used different workloads and memory conditions, so their percentages cannot be combined with this comparison.
+
+| Test | Beta 5.1 (s) | Beta 6 (s) | Time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|
+| Reference A, 807 characters, seed 20261017 | 182.598 | 167.210 | 8.4% | 0 |
+| Reference B, 1162 characters, seed 20261018 | 186.604 | 168.651 | 9.6% | 0 |
+| **Reference mean** | **184.60** | **167.93** | **9.0%** | **0 in both pairs** |
+| Text only, 1024×1024, CFG 1 | 59.419 | 58.787 | 1.1% | 0 |
+
+Each pair used the same workflow, model files and seed. The two edits changed clothing color and background in the same portrait. We checked the reference file hash across runs. Both edits used a single reference at resolution 1024, 768×1376 output, batch 1 and CFG 4. A ran Beta 5.1 first and B ran Beta 6 first. Both save nodes produced identical decoded RGB pixels within each pair. The text-only still life was a separate check. One run per version gives too little evidence to attribute a 0.632-second difference to the engine.
+
+The system above had 32 GB of RAM. Each of the six included runs used a single fresh ComfyUI process, automatic placement, a 1.5 GiB VRAM reserve, Q8_0, 25 Euler steps, simple scheduling and denoise 1. We measured execution through PNG saving, excluding startup and queue time. No node outputs were reused. Windows GPU counters sampled about once per second showed a peak of 0.532% for other applications, excluding the test process and Windows desktop and system activity. No other GPU compute job was detected. Two additional Beta 5.1 runs of B (187.531 and 185.747 seconds) were excluded because browser activity briefly pushed other applications above 5%. Desktop rendering and file read times still vary.
+
+Beta 6 kept 7367.9 MiB of denoiser weights on the GPU in both edits, up from 4549.9 MiB. Sampling including model loading fell from 138.360 to 122.067 seconds for A and from 136.793 to 122.545 seconds for B. Median shared GPU memory for the process was 103 MiB in all four edits, measured from 75 seconds after execution started until 7 seconds before it ended. Beta 6 briefly reached 2692 MiB near completion. In B, 1286 combined image and text rows exceeded the previous limit of 1280. Beta 6 verified three FP32 projection shapes against the original computation byte for byte.
+
+To check placement, leave `Q21_RESIDENT_GIB=auto` and look for `[Q21] Native host prefix cache, unchanged precision` and `[Q21] Denoiser weights`. The first line indicates that both BF16 reference caches use system RAM. If RAM is low, ComfyUI may evict reusable node outputs and the engine measures available RAM again. Set `Q21_RAM_RETRY=0` to skip eviction or `Q21_HOST_PREFIX=0` to disable automatic host placement. Setting `Q21_HOST_WEIGHTS=0` restores the 4.5 GiB weight ceiling while retaining the new encoder optimizations. It does not recreate the complete Beta 5.1 build.
+
+The public example workflows use Q4_K_M by default. To test this configuration, select Q8_0, use a qualifying reference and CFG, and compare fresh runs with matching settings. See the [eligibility criteria](README.md#beta-6-reference-edits). The original inputs are not included. Timings and output equality apply only to the tested cases.
+
 ## Reference attention and encoder memory on Radeon, v0.3.0-beta.4
 
 The test changed a coat color in one synthetic portrait. Each pair used the same input bytes and graph, with Q8_0, a single reference at resolution 1024, 768×1376 output, batch 1, 25 Euler steps, simple scheduling, CFG 4, denoise 1 and a 1.5 GiB VRAM reserve. We changed the seed for the second pair and reversed the version order. Each run used a fresh server, with no node cache hits and no negative conditioning reuse. Timing includes loading, encoding, sampling and two PNG saves. Server startup and queue time are excluded.
