@@ -7,7 +7,7 @@
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
-2. 下载 [v0.3.0-beta.1 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.1.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。此版本首次支持 Q8_0 加速解码和 BF16 直接读取。旧版 v0.2.0-beta.1 不包含这两项功能。
+2. 下载 [v0.3.0-beta.2 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.2.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。Beta 2 修复了使用部分较长提示词编辑参考图时速度下降的问题，并保留了 Beta 1 新增的 Q8_0 加速解码和 BF16 直接读取功能。
 3. 等待现有任务完成后关闭原服务，运行 `Start-QwenImage-Fast.cmd`。无需重新安装依赖。
 4. 在[本地界面](http://127.0.0.1:8188/)中导入 workflows 目录下的 `qwen21_normal.json` 或 `qwen21_image_edit.json`。选择本地模型和参考图。运行后查看控制台中的 `[Q21]` 日志。
 5. 任务完成后按 Ctrl+C 退出。使用原启动程序即可恢复普通模式。

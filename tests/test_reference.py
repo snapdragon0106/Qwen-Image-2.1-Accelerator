@@ -51,9 +51,11 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(torch.signbit(ref.guarded_project(x, w, bias, original)).all())
 
     def test_linear_tile_keeps_full_reduction(self):
-        x = torch.arange(24, dtype=torch.float32).view(1, 3, 8)
-        w = torch.arange(1024 * 8, dtype=x.dtype).view(1024, 8)
-        self.assertTrue(torch.equal(ref.tiled(x, w), F.linear(x, w)))
+        w = torch.arange(2048 * 8, dtype=torch.float32).view(2048, 8) % 23
+        for rows in (576, 577, 704, 705, 734, 768):
+            with self.subTest(rows=rows):
+                x = torch.arange(rows * 8, dtype=w.dtype).view(1, rows, 8) % 31
+                self.assertTrue(torch.equal(ref.tiled(x, w), F.linear(x, w)))
 
     def test_skip_cpu_and_leave_torch_unchanged_on_cancel(self):
         original = F.linear
@@ -86,10 +88,19 @@ class ReferenceTests(unittest.TestCase):
                 self.assertTrue(torch.equal(y, F.conv3d(x, w, b, (2, 16, 16), (0, 0, 0), (1, 1, 1), 1)))
                 spy.assert_called_once()
             for n, k in ref.LINEARS:
-                x = torch.randn(1, 642, k, device="cuda")
                 w = torch.randn(n, k, device="cuda")
-                y = F.linear(x, w)
-                with ref.ReferenceOps() as ops:
-                    z = F.linear(x, w)
-                    self.assertIn(("reference", 642, n, k), ops.layouts.checked)
-                    self.assertTrue(torch.equal(y.view(torch.uint8), z.view(torch.uint8)))
+                for rows in (576, 577, 642, 704, 705, 734, 768):
+                    with self.subTest(rows=rows, n=n, k=k):
+                        x = torch.randn(1, rows, k, device="cuda")
+                        y = F.linear(x, w)
+                        with ref.ReferenceOps() as ops:
+                            z = F.linear(x, w)
+                        self.assertIn(("reference", rows, n, k), ops.layouts.checked)
+                        self.assertTrue(torch.equal(y.view(torch.uint8), z.view(torch.uint8)))
+                        # Verify a different input after the first-call guard has run.
+                        if rows == 734:
+                            x = torch.randn_like(x)
+                            y = F.linear(x, w)
+                            with ops:
+                                z = F.linear(x, w)
+                            self.assertTrue(torch.equal(y.view(torch.uint8), z.view(torch.uint8)))

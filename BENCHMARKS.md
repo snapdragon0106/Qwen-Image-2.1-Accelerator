@@ -20,6 +20,23 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Long reference edits on Radeon, v0.3.0-beta.2
+
+Beta 1 split FP32 output channels into blocks of 512. At some combined image and text lengths, ROCm produced different low bits than the original linear operation. The byte check caught the difference and used the original operation. Beta 2 uses 1024 columns at 576 rows, 512 at 577–704, and 128 at 705–768. It keeps the first-call byte check per shape per encode. Outside this range the reference linear operation stays unchanged. The row count includes image features and cannot be inferred from the prompt length alone.
+
+On the Windows Radeon setup above, we compared Beta 1 and Beta 2 with a single 1024×1024 reference, Q8_0, 734 combined rows and 768×768 output. Each fresh process ran one excluded warm-up, then two edits with node and vision caches disabled. We used 25 Euler steps, simple scheduling, CFG 1 and a 3 GiB VRAM reserve. We ran Beta 1 then Beta 2, then reversed both version and seed order.
+
+| Pair | Seed | Beta 1 (s) | Beta 2 (s) | Different RGB pixels |
+|---|---:|---:|---:|---:|
+| A | 20261017 | 59.780 | 56.202 | 0 |
+| A | 20261018 | 59.672 | 56.302 | 0 |
+| B | 20261018 | 58.225 | 55.260 | 0 |
+| B | 20261017 | 58.086 | 55.200 | 0 |
+
+Mean time through saving fell from 58.94 to 55.74 seconds (5.4%). The encoder stage including CLIP unloading fell from 20.17 to 17.11 seconds (15.1%). Other desktop GPU activity was higher during the Beta 1 runs, so the observed difference includes background noise. These four pairs cover two unique seeds and one edit. They do not establish a speedup or pixel equality for other inputs.
+
+All 12 affected shape checks fell back in Beta 1 and passed in Beta 2. On synthetic FP32 inputs, the new tiled result matched the original byte for byte for each of 193 lengths and three weight shapes. To run the boundary regression on the tested Radeon setup, set `Q21_TEST_HIP=1` and run `python -m unittest discover -s tests -p test_reference.py`. For real edits look for `Verified layout ('reference', 734, ...)` with the actual combined row count. Do not suppress mismatch warnings.
+
 ## One machine, two runs per mode
 
 These earlier measurements used the same engine code with a portrait prompt and a fixed portrait for a green coat edit. The sample teapot workflows exercise the same paths with different content. The original inputs are not distributed. Do not expect the same timings.

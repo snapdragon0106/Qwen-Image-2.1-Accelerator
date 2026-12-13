@@ -44,7 +44,11 @@ def guarded_project(x, weight, bias, original):
 
 def tiled(x, weight):
     # Split independent output channels, never the contraction dimension.
-    return torch.cat([F.linear(x, block) for block in weight.split(512)], dim=-1)
+    # On gfx1200, a 512-wide GEMM changes FP32 rounding at 576 and 705–768
+    # combined vision/text rows. Keep the per-shape byte check for every path.
+    rows = x.shape[1]
+    width = 1024 if rows == 576 else 128 if rows > 704 else 512
+    return torch.cat([F.linear(x, block) for block in weight.split(width)], dim=-1)
 
 
 def _fp32(t):
