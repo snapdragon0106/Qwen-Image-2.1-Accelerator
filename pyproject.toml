@@ -1,0 +1,4 @@
+[tool.ruff]
+line-length = 105
+target-version = "py312"
+exclude = [".devtools", "local", "metrics"]

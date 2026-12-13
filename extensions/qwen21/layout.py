@@ -1,0 +1,138 @@
+"""Per-sample memory layouts for the verified Radeon BF16 path."""
+
+from contextlib import contextmanager
+from functools import partial
+import logging
+import os
+
+import torch
+
+LOG = logging.getLogger("qwen21")
+# With decoding included, the rectangular FFN projections were slower tiled.
+MATRICES = {(4096, 4096)}
+
+
+def supported(device):
+    if (
+        os.name != "nt"
+        or not torch.version.hip
+        or torch.__version__ != "2.9.1+rocm7.2.1"
+        or getattr(device, "type", None) != "cuda"
+        or os.getenv("Q21_BACKEND") == "portable"
+        or os.getenv("Q21_LAYOUT", "1") == "0"
+    ):
+        return False
+    props = torch.cuda.get_device_properties(device)
+    return getattr(props, "gcnArchName", "").split(":")[0] == "gfx1200"
+
+
+def packed_attention(fn, q, k, v, heads, kwargs):
+    def split(x):
+        return x.view(1, x.shape[1], heads, -1).transpose(1, 2)
+
+    return fn(split(q), split(k).contiguous(), split(v).contiguous(), heads, skip_reshape=True, **kwargs)
+
+
+@contextmanager
+def tune_attention(model, layouts):
+    options = getattr(model, "model_options", {}).get("transformer_options")
+    key = "optimized_attention_override"
+    if not layouts or not isinstance(options, dict) or key in options or os.getenv("Q21_PACK_KV") == "0":
+        yield
+        return
+    installed = layouts.attention
+    options[key] = installed
+    try:
+        yield
+    finally:
+        if options.get(key) is installed:
+            del options[key]
+
+
+class Layouts:
+    def __init__(self):
+        self.checked = set()
+        self.disabled = set()
+        self.target = None
+        self.applied = False
+        self.transpose = os.getenv("Q21_TRANSPOSE") != "0"
+
+    def checked_call(self, key, fast, base):
+        """Check real operator outputs byte for byte once for each shape per sample."""
+        if key in self.disabled:
+            return base()
+        try:
+            y = fast()
+        except (RuntimeError, ValueError) as exc:
+            self.disabled.add(key)
+            LOG.warning("[Q21] Layout %s unavailable: %s", key, exc)
+        else:
+            if key in self.checked:
+                return y
+            try:
+                reference = base()
+                if torch.equal(
+                    y.contiguous().view(torch.uint8), reference.contiguous().view(torch.uint8)
+                ):
+                    self.checked.add(key)
+                    LOG.info("[Q21] Verified layout %s", key)
+                    return y
+                self.disabled.add(key)
+                LOG.warning("[Q21] Layout mismatch %s, using original", key)
+                return reference
+            except torch.OutOfMemoryError:
+                y = reference = None
+                self.disabled.add(key)
+                LOG.warning("[Q21] Layout %s unavailable: insufficient verification memory", key)
+        return base()
+
+    def attention(self, fn, q, k, v, heads, **kwargs):
+        base = partial(fn, q, k, v, heads, **kwargs)
+        if (
+            getattr(fn, "__name__", "") != "attention_pytorch"
+            or heads != 32
+            or kwargs.get("mask") is not None
+            or "skip_reshape" in kwargs
+            or kwargs.get("enable_gqa")
+            or q.shape != (1, 4096, 4096)
+            or k.ndim != 3
+            or k.shape != v.shape
+            or k.shape[0] != 1
+            or k.shape[2] != 4096
+            or not 4096 <= k.shape[1] <= 4608
+            or q.dtype != torch.bfloat16
+            or not q.is_cuda
+            or not torch.is_inference_mode_enabled()
+        ):
+            return base()
+        return self.checked_call(
+            ("KV", k.shape[1]), partial(packed_attention, fn, q, k, v, heads, kwargs), base
+        )
+
+    def transposed(self, layer, original, x):
+        self.target = layer
+        self.applied = False
+        try:
+            output = original(x)
+            if not self.applied:
+                raise RuntimeError("transposed decoder inactive")
+            return output
+        finally:
+            self.target = None
+            self.applied = False
+
+    def linear(self, layer, original, x):
+        shape = tuple(layer.weight.shape)
+        if (
+            shape not in MATRICES
+            or x.ndim != 3
+            or x.shape[0] != 1
+            or x.shape[1] not in (4096, 2304)
+            or x.dtype != torch.bfloat16
+            or not x.is_cuda
+            or not x.is_contiguous()
+            or not torch.is_inference_mode_enabled()
+        ):
+            return original(x)
+        key = ("GEMM", x.shape[1], *shape)
+        return self.checked_call(key, partial(self.transposed, layer, original, x), partial(original, x))

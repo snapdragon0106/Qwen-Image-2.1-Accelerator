@@ -1,0 +1,2 @@
+qwen21_engine:
+  custom_nodes: extensions

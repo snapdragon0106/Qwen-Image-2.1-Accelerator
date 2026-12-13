@@ -1,0 +1,361 @@
+"""Scoped optimizations for the stock ComfyUI Qwen Image 2.1 pipeline."""
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import partial, wraps
+import hashlib
+import inspect
+import logging
+import os
+from pathlib import Path
+from time import perf_counter
+
+LOG = logging.getLogger("qwen21")
+ENCODE = "TextEncodeQwenImage21"
+POSITIVE_ONLY = ContextVar("qwen21_positive_only", default=False)
+ALLOWED = {
+    "UnetLoaderGGUF",
+    "CLIPLoader",
+    "VAELoader",
+    "LoadImage",
+    ENCODE,
+    "KSampler",
+    "VAEDecode",
+    "SaveImage",
+    "PreviewImage",
+}
+KINDS = {"Q4_K", "Q6_K"}
+DECODERS = {}
+
+
+def known_cfg_path(nodes, base):
+    """Only optimize the exact direct sampler and encoder verified locally."""
+    import comfy.samplers
+
+    try:
+        loader = nodes.NODE_CLASS_MAPPINGS["UnetLoaderGGUF"]
+        if nodes.NODE_CLASS_MAPPINGS["KSampler"] is not nodes.KSampler:
+            return False
+        for obj, digest in (
+            (base.execute, "54ce02aa9e167c0b497ce026ac6b558f539427d2d1ed4fc1fcc2ec8e6bc529da"),
+            (
+                comfy.samplers.sampling_function,
+                "f2c264ca9d394612f828e3ffe167c856a278a10e1711b269f0ba65dccb66393f",
+            ),
+            (loader.load_unet, "d7094657ac6b2f85235e2c5d54ce8e54737357f911f921fe7dc17a89d543e472"),
+        ):
+            data = Path(inspect.getfile(obj)).read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(data).hexdigest() != digest:
+                return False
+        return True
+    except (KeyError, AttributeError, OSError, TypeError):
+        return False
+
+
+@contextmanager
+def stage_models(mm, clip, has_images=True):
+    """Keep 8.9 GiB CLIP and the denoiser from competing for 16 GiB VRAM."""
+    patcher = getattr(clip, "patcher", None)
+    device = getattr(patcher, "load_device", None)
+    if (
+        getattr(device, "type", None) != "cuda"
+        or not hasattr(mm, "unload_model_and_clones")
+        or mm.get_total_memory(device) > 20 * 1024**3
+    ):
+        yield
+        return
+    for previous in mm.loaded_models():
+        diffusion = getattr(getattr(previous, "model", None), "diffusion_model", None)
+        if (
+            type(diffusion).__name__ == "QwenImage21Transformer2DModel"
+            and previous.load_device == device
+        ):
+            mm.unload_model_and_clones(previous)
+    start = perf_counter()
+    try:
+        if os.getenv("Q21_FAST_CLIP") == "0" or os.getenv("Q21_BACKEND") == "portable":
+            yield
+        else:
+            from .staging import fast_clip
+
+            with fast_clip(clip, has_images) as active:
+                yield active
+    finally:
+        mm.unload_model_and_clones(patcher)
+    LOG.info("[Q21] Encoding and unloading CLIP took %.3fs", perf_counter() - start)
+
+
+def can_skip_negative(graph):
+    """Only a single direct, unmodified CFG=1 Euler path may omit negative."""
+    if not all(n.get("class_type") in ALLOWED for n in graph.values()):
+        return False
+    encoders = [k for k, n in graph.items() if n["class_type"] == ENCODE]
+    samplers = [k for k, n in graph.items() if n["class_type"] == "KSampler"]
+    if len(encoders) != 1 or len(samplers) != 1:
+        return False
+    enc, sampler = encoders[0], samplers[0]
+    inputs = graph[sampler]["inputs"]
+    if any(
+        inputs.get(k) != v
+        for k, v in {
+            "cfg": 1,
+            "sampler_name": "euler",
+            "scheduler": "simple",
+            "positive": [enc, 0],
+            "negative": [enc, 1],
+            "latent_image": [enc, 2],
+        }.items()
+    ):
+        return False
+    for link, kind in [
+        (inputs.get("model"), "UnetLoaderGGUF"),
+        (graph[enc]["inputs"].get("clip"), "CLIPLoader"),
+    ]:
+        if (
+            not isinstance(link, list)
+            or len(link) != 2
+            or link[1] != 0
+            or graph.get(link[0], {}).get("class_type") != kind
+        ):
+            return False
+    model_name = graph[inputs["model"][0]]["inputs"].get("unet_name")
+    if not isinstance(model_name, str) or "qwen-image-2.1" not in model_name.lower():
+        return False
+    for key, node in graph.items():
+        for name, link in node["inputs"].items():
+            if link == [enc, 1] and (key, name) != (sampler, "negative"):
+                return False
+    return True
+
+
+class PositiveClip:
+    """The stock Qwen node calls CLIP for the positive first, then negative."""
+
+    def __init__(self, clip, before_encode=None, reference=False):
+        self.clip = clip
+        self.positive = None
+        self.before_encode = before_encode
+        self.reference = reference
+
+    def tokenize(self, text, **kwargs):
+        if self.positive is None:
+            return self.clip.tokenize(text, **kwargs)
+        return None
+
+    def encode_from_tokens_scheduled(self, tokens):
+        if self.positive is None:
+            if self.before_encode:
+                self.before_encode()
+            if self.reference:
+                from .reference import reference_ops
+
+                with reference_ops(self.clip, tokens):
+                    self.positive = self.clip.encode_from_tokens_scheduled(tokens)
+            else:
+                self.positive = self.clip.encode_from_tokens_scheduled(tokens)
+        return self.positive
+
+
+def _kind(tensor):
+    return getattr(getattr(tensor, "tensor_type", None), "name", None)
+
+
+@contextmanager
+def scoped_weights(diffusion, decode, layouts=None):
+    """Patch only this model for one sample, even if the user cancels."""
+    changed = []
+    linears = []
+    try:
+        for layer in diffusion.modules():
+            if (
+                _kind(getattr(layer, "weight", None)) in KINDS
+                and callable(getattr(layer, "get_weight", None))
+                and "get_weight" not in vars(layer)
+                and getattr(layer, "dequant_dtype", None) is None
+            ):
+                layer.get_weight = partial(decode, layer, layer.get_weight)
+                changed.append(layer)
+                if (
+                    layouts
+                    and layouts.transpose
+                    and type(layer).__qualname__ == "GGMLOps.Linear"
+                    and "forward_ggml_cast_weights" not in vars(layer)
+                ):
+                    layer.forward_ggml_cast_weights = partial(
+                        layouts.linear, layer, layer.forward_ggml_cast_weights
+                    )
+                    linears.append(layer)
+        yield
+    finally:
+        for layer in linears:
+            del layer.forward_ggml_cast_weights
+        for layer in changed:
+            del layer.get_weight
+
+
+def make_decoder(device, dtype):
+    import torch
+
+    backend = os.environ.get("Q21_BACKEND", "auto")
+    if (
+        backend in ("auto", "hip")
+        and torch.version.hip
+        and device.type == "cuda"
+        and dtype == torch.bfloat16
+    ):
+        try:
+            from .hip import HipDecoder
+
+            return HipDecoder(device)
+        except (ImportError, AttributeError, RuntimeError, OSError) as exc:
+            LOG.warning("[Q21] HIPRTC unavailable: %s", exc)
+    from .portable import PortableDecoder
+
+    return PortableDecoder(device)
+
+
+class Dispatch:
+    def __init__(self, layouts=None):
+        self.layouts = layouts
+        self.calls = 0
+        self.checked = set()
+        self.disabled = set()
+        self.backends = set()
+
+    def __call__(self, layer, original, tensor, dtype):
+        import torch
+
+        kind = _kind(tensor)
+        if (
+            kind not in KINDS
+            or getattr(tensor, "patches", None)
+            or layer.dequant_dtype is not None
+            or not torch.is_inference_mode_enabled()
+            or tensor.dtype != torch.uint8
+            or not tensor.is_contiguous()
+            or dtype not in (torch.float16, torch.bfloat16, torch.float32)
+        ):
+            return original(tensor, dtype)
+        key = tensor.device, dtype
+        transpose = self.layouts is not None and self.layouts.target is layer
+        check = key + (kind, tuple(tensor.tensor_shape) if transpose else None)
+        if check in self.disabled:
+            return original(tensor, dtype)
+        result = expected = None
+        try:
+            if key not in DECODERS:
+                DECODERS[key] = make_decoder(*key)
+            decoder = DECODERS[key]
+            data = tensor.as_subclass(torch.Tensor)
+            decode = (
+                decoder.decode_transposed
+                if transpose and hasattr(decoder, "decode_transposed")
+                else decoder.decode
+            )
+            result = decode(data, kind, tuple(tensor.tensor_shape), dtype)
+            if check not in self.checked:
+                expected = original(tensor, dtype)
+                if not torch.equal(result.contiguous().view(torch.uint8), expected.view(torch.uint8)):
+                    LOG.error("[Q21] %s verification failed, keeping GGUF", kind)
+                    self.disabled.add(check)
+                    return expected
+                self.checked.add(check)
+                self.backends.add(type(decoder).__name__)
+                LOG.info(
+                    "[Q21] %s verified %s %s on %s", type(decoder).__name__, kind, dtype, tensor.device
+                )
+        except (ValueError, ImportError, AttributeError, RuntimeError, OSError) as exc:
+            LOG.warning("[Q21] %s falling back to GGUF: %s", kind, exc)
+            self.disabled.add(check)
+            result = None
+        if result is None:
+            return expected if expected is not None else original(tensor, dtype)
+        if transpose:
+            self.layouts.applied = result.stride() == (1, result.shape[0])
+        self.calls += 1
+        return result
+
+
+def install():
+    import execution
+    import nodes
+
+    original = nodes.common_ksampler
+    if getattr(original, "_q21_enabled", False):
+        return
+
+    @wraps(original)
+    def sample(model, *args, **kwargs):
+        diffusion = getattr(getattr(model, "model", None), "diffusion_model", None)
+        if (
+            type(diffusion).__name__ != "QwenImage21Transformer2DModel"
+            or getattr(model, "hook_patches", None)
+            or getattr(model, "patches", None)
+        ):
+            return original(model, *args, **kwargs)
+        from .layout import Layouts, supported, tune_attention
+
+        layouts = Layouts() if POSITIVE_ONLY.get() and supported(model.load_device) else None
+        if layouts and os.getenv("Q21_READ_AHEAD") != "0":
+            from . import prefetch
+
+            prefetch.request(diffusion)
+        dispatch = Dispatch(layouts)
+        with scoped_weights(diffusion, dispatch, layouts), tune_attention(model, layouts):
+            output = original(model, *args, **kwargs)
+        LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
+        return output
+
+    sample._q21_enabled = True
+    nodes.common_ksampler = sample
+    base = nodes.NODE_CLASS_MAPPINGS.get(ENCODE)
+    if (
+        base
+        and os.environ.get("Q21_KEEP_NEGATIVE") != "1"
+        and hasattr(base, "fingerprint_inputs")
+        and known_cfg_path(nodes, base)
+    ):
+        execute = execution.PromptExecutor.execute
+
+        @wraps(execute)
+        def run(self, prompt, *args, **kwargs):
+            token = POSITIVE_ONLY.set(can_skip_negative(prompt))
+            try:
+                return execute(self, prompt, *args, **kwargs)
+            finally:
+                POSITIVE_ONLY.reset(token)
+
+        class QwenEncoder(base):
+            @classmethod
+            def fingerprint_inputs(cls, **kwargs):
+                # Prevent reuse if another graph needs a real negative condition.
+                return "positive" if POSITIVE_ONLY.get() else "both"
+
+            @classmethod
+            def execute(cls, clip, prompt, negative_prompt, vae=None, resolution=1024, images=None):
+                if POSITIVE_ONLY.get():
+                    import comfy.model_management as mm
+
+                    LOG.info("[Q21] Direct CFG=1, encoding positive only")
+                    with stage_models(mm, clip, has_images=bool(images)) as active:
+                        before_encode = None
+                        if active and images and vae is not None:
+                            from .staging import release_vae
+
+                            before_encode = partial(release_vae, mm, clip, vae)
+                        return base.execute(
+                            PositiveClip(clip, before_encode, reference=bool(active and images)),
+                            prompt,
+                            negative_prompt,
+                            vae=vae,
+                            resolution=resolution,
+                            images=images,
+                        )
+                return base.execute(
+                    clip, prompt, negative_prompt, vae=vae, resolution=resolution, images=images
+                )
+
+        execution.PromptExecutor.execute = run
+        nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
+        LOG.info("[Q21] Direct CFG=1 optimization enabled")
+    LOG.info("[Q21] Engine loaded; backend=%s", os.environ.get("Q21_BACKEND", "auto"))
