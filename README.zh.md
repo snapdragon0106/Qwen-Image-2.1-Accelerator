@@ -7,18 +7,26 @@
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
-2. 下载 [v0.3.0-beta.6 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
+2. 下载 [v0.3.0-beta.6.1 源码压缩包](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.1.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
 3. 等待现有任务完成后关闭原服务，运行 `Start-QwenImage-Fast.cmd`。无需重新安装依赖。
 4. 在[本地界面](http://127.0.0.1:8188/)中导入 workflows 目录下的 `qwen21_normal.json` 或 `qwen21_image_edit.json`。选择本地模型和参考图。运行后查看控制台中的 `[Q21]` 日志。
 5. 任务完成后按 Ctrl+C 退出。使用原启动程序即可恢复普通模式。
 
 仅在 CFG 为 1 且满足条件时才会省略负向提示词。使用经过验证的 Windows gfx1200 配置和直接连接的 Euler / simple 采样器时，日志中的 `[Q21] Direct CFG=4, encoding both` 表示正向和负向提示词分别编码，可共用同一张参考图的图像特征。共享环境可在启动前设置 `Q21_VISION_CACHE=0` 禁用图像特征缓存。像素一致性仅在测试样本中得到验证。
 
-## Beta 6 参考图编辑
+## Beta 6.1 参考图编辑
 
-在 RX 9060 XT 上使用 Q8_0 测试两组参考图编辑时，平均耗时从内部版本 Beta 5.1 的 184.60 秒降至 **167.93 秒**，缩短了 9.0%。两组输出的所有像素 RGB 值均与旧版一致。文生图耗时基本相同。详见[测试条件与结果](BENCHMARKS.md)。升级后请从新解压的目录启动，并确认 `[Q21] Engine loaded` 日志行中出现 `Beta 6`。
+升级后请从新解压的目录启动，并确认 `[Q21] Engine loaded` 日志行中出现 `Beta 6.1`。详见[测试条件与结果](BENCHMARKS.md)。
 
-这是 Beta 4 之后的首个公开版本，包含内部版本 Beta 5 和 5.1 的内存管理改进。ComfyUI 可将正负条件的参考图键值缓存以 BF16 精度保存在系统内存中，根据显存余量让最多 7.5 GiB 的去噪模型权重常驻显存。日志中的 `[Q21] Native host prefix cache, unchanged precision` 表示已采用此配置，`Denoiser weights` 显示实际常驻量。图像和文本合计为 1281–1558 行时，程序也会尝试按输出列拆分对应的 FP32 矩阵乘法。每种形状首次计算时均须通过逐字节比对。
+在经过验证的 Windows Radeon 16 GB 配置上，使用 Q8_0 编辑参考图并满足条件时，程序可将正负条件各自的参考图键值缓存从第一层起**最多保留 10 层**在显存中。其余层保留在系统内存中，所有缓存均保持 BF16 精度。正负条件各保留 10 层时，合计额外占用约 1.3 GiB 专用显存，可减少采样期间的数据传输。
+
+程序在加载去噪模型后检查专用显存余量，并在 `[Q21] GPU prefix layers per slot` 日志中显示每个条件选用的层数。若显存不足，则沿用 Beta 6 的系统内存布局。启动前设置 `Q21_GPU_PREFIX=0` 也可恢复此布局。
+
+## 旧版 Beta 6 测试结果与适用条件
+
+在 RX 9060 XT 上使用 Q8_0 测试两组参考图编辑时，平均耗时从内部版本 Beta 5.1 的 184.60 秒降至 Beta 6 的 167.93 秒，缩短了 9.0%。两组输出的所有像素 RGB 值均与旧版一致。文生图耗时基本相同。
+
+Beta 6 引入了内部版本 Beta 5 和 5.1 的内存管理改进。ComfyUI 可将正负条件的参考图键值缓存以 BF16 精度保存在系统内存中，根据显存余量让最多 7.5 GiB 的去噪模型权重常驻显存。日志中的 `[Q21] Native host prefix cache, unchanged precision` 表示已采用此配置，`Denoiser weights` 显示实际常驻量。图像和文本合计为 1281–1558 行时，程序也会尝试按输出列拆分对应的 FP32 矩阵乘法。每种形状首次计算时均须通过逐字节比对。
 
 自动分配仅适用于经过验证的 Windows Radeon 配置，需使用 Q8_0 并直接连接 Euler / simple 采样器，CFG 大于 1，批量为 1，只有一张参考图且其潜变量形状与输出一致。图像标记数须为 4096 或 4128。编码后的正负文本长度须不同且各自不超过 512 个标记。调整前的自动权重上限须至少为 2 GiB 且低于 6 GiB。
 

@@ -182,3 +182,13 @@ class HostPrefixTests(unittest.TestCase):
             self.assert_inactive()
         self.neg[0][1]["reference_latents"].append(self.ref)
         self.assert_inactive()
+
+    def test_disable_gpu_prefix_keeps_beta6_placement(self):
+        self.limit = int(5.5 * r.GIB)
+        with (
+            patch.dict(os.environ, Q21_GPU_PREFIX="0"),
+            patch("extensions.qwen21.window.tiered_prefix", side_effect=AssertionError),
+            self.run_budget() as budget,
+        ):
+            self.assertEqual(budget, 7680 << 20)
+            self.assertEqual(self.options["qwen_image21_cache"]["device"], "cpu")

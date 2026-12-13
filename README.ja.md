@@ -7,18 +7,26 @@
 ComfyUI の Python 環境で `python launch.py --device cuda --probe` または `python launch.py --device xpu --probe` を実行すると、モデルなしでデバイスと演算を確認できます。Linux では `./start-linux.sh --probe` で確認し、`./start-linux.sh` で起動します。ComfyUI が隣のフォルダーにない場合は環境変数 `COMFYUI_DIR` に絶対パスを指定してください。
 
 1. ComfyUI と ComfyUI-GGUF で Qwen Image 2.1 が生成できる環境を用意します。モデルは同梱していません。拡張のフォルダー名は `custom_nodes/ComfyUI-GGUF` にします。
-2. [v0.3.0-beta.6 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
+2. [v0.3.0-beta.6.1 の ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.1.zip) をダウンロードし、展開したフォルダーを `ComfyUI_windows_portable` と同じ階層に置きます。
 3. 既存の生成が完了してから通常版を閉じ、`Start-QwenImage-Fast.cmd` を実行します。パッケージの追加や既存ファイルの置換は不要です。
 4. [ComfyUI](http://127.0.0.1:8188/) に workflows 内の `qwen21_normal.json` または `qwen21_image_edit.json` を読み込みます。各ローダーで手元のモデルを選び、編集時は参照画像を指定します。
 5. 実行後にコンソールの `[Q21]` とデコーダー名を確認します。生成完了後に Ctrl+C で終了し、従来の起動方法で通常版に戻せます。
 
 共有環境で画像特徴の再利用を止めるには、起動前に `Q21_VISION_CACHE=0` を設定してください。条件によって最適化が無効になる場合があります。画素一致は検証した画像に限ります。
 
-## Beta 6 の参照編集
+## Beta 6.1 の参照編集
 
-RX 9060 XT で Q8_0 の参照編集を2条件で比較し、開発版 Beta 5.1 の平均184.60秒から **167.93秒に短縮**しました。短縮率は9.0%で、両条件とも全画素の RGB 値が一致しました。プロンプトのみの生成時間はほぼ同等です。[測定条件と結果](BENCHMARKS.md)をご覧ください。更新時は新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 6` と表示されることを確認してください。
+更新時は新しく展開したフォルダーから起動し、`[Q21] Engine loaded` の行に `Beta 6.1` と表示されることを確認してください。[測定条件と結果](BENCHMARKS.md)もご覧ください。
 
-Beta 4 以来の公開版となる今回は、開発版 Beta 5 と 5.1 のメモリ管理も含みます。正負の参照キャッシュを BF16 のままメインメモリに置き、VRAM の空きに応じて最大 7.5 GiB の生成モデルの重みを GPU に残します。`[Q21] Native host prefix cache, unchanged precision` が適用の目印です。`Denoiser weights` で実際の常駐量を確認できます。長い指示で画像と文章を合わせた入力が1281〜1558行になる場合も、形状ごとに初回の計算結果が全バイト一致すれば、対象の FP32 行列積を出力方向に分割します。
+検証済みの Windows 版 Radeon 16 GB で条件を満たす Q8_0 の参照編集では、正負の条件ごとに参照画像のキーと値を**先頭から最大10層分**まで GPU に残します。残りはメインメモリに置き、いずれも BF16 の精度を保ちます。各10層の場合は専用 VRAM を合計約 1.3 GiB 追加で使い、生成中の転送を減らします。
+
+生成モデルの読み込み後に専用 VRAM の空きを確認し、条件ごとの層数を `[Q21] GPU prefix layers per slot` に表示します。空きが足りないときは Beta 6 と同じメインメモリへの配置を維持します。起動前に `Q21_GPU_PREFIX=0` を設定してもこの配置に戻せます。
+
+## 旧版 Beta 6 の測定結果と適用条件
+
+RX 9060 XT で Q8_0 の参照編集を2条件で比較し、開発版 Beta 5.1 の平均184.60秒から Beta 6 では167.93秒に短縮しました。短縮率は9.0%で、両条件とも全画素の RGB 値が一致しました。プロンプトのみの生成時間はほぼ同等でした。
+
+Beta 6 は開発版 Beta 5 と 5.1 のメモリ管理を取り入れました。正負の参照キャッシュを BF16 のままメインメモリに置き、VRAM の空きに応じて最大 7.5 GiB の生成モデルの重みを GPU に残します。`[Q21] Native host prefix cache, unchanged precision` が適用の目印です。`Denoiser weights` で実際の常駐量を確認できます。長い指示で画像と文章を合わせた入力が1281〜1558行になる場合も、形状ごとに初回の計算結果が全バイト一致すれば、対象の FP32 行列積を出力方向に分割します。
 
 自動配置の対象は、検証済みの Windows 版 Radeon で Q8_0 を使い、Euler / simple のサンプラーに直接接続した場合です。CFG は 1 より大きく、バッチは 1、参照は 1 枚で出力と潜在表現の寸法が一致し、画像トークン数が 4096 または 4128 の場合に判定します。エンコード後の正負のテキスト長が異なり、各 512 トークン以内で、調整前の重みの自動上限が 2 GiB 以上 6 GiB 未満であることも必要です。
 

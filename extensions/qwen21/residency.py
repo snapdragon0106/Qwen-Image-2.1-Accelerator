@@ -235,7 +235,13 @@ def sampling_budget(model, limit, args):
     options[key] = policy
     try:
         LOG.info("[Q21] Native host prefix cache, unchanged precision")
-        yield budget
+        if budget >= 7368 * 2**20 and os.getenv("Q21_GPU_PREFIX", "1") == "1":
+            from .window import tiered_prefix
+
+            with tiered_prefix(model):
+                yield budget
+        else:
+            yield budget
     finally:
         if options.get(key) is policy:
             del options[key]
@@ -269,3 +275,9 @@ def limit_weights(model, limit, *, label="Denoiser"):
     finally:
         if vars(model).get("partially_load") is bounded:
             del model.partially_load
+
+
+def local_layers(block_bytes, free):
+    if not free or block_bytes <= 0:
+        return 0
+    return max(0, min(10, (free - 1536 * 2**20) // (2 * block_bytes)))

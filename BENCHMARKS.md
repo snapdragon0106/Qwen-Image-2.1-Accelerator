@@ -20,6 +20,20 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Q8_0 reference editing on Radeon, v0.3.0-beta.6.1
+
+With enough dedicated VRAM available after loading the denoiser, Beta 6.1 keeps up to ten blocks of BF16 keys and values per conditioning slot on the GPU. The remaining blocks stay in host RAM. The GPU allocation uses one contiguous buffer per slot. Set `Q21_GPU_PREFIX=0` before launching to restore the Beta 6 placement policy.
+
+| Reference edit | Beta 6 (s) | Beta 6.1 (s) | Time saved | Changed RGB pixels |
+|---|---:|---:|---:|---:|
+| 1162 characters, seed 20261018 | 170.041 | 165.307 | 2.8% | 0 |
+| 807 characters, seed 20261017 | 166.873 | 165.013 | 1.1% | 0 |
+| **Mean** | **168.46** | **165.16** | **2.0%** | **0 in both pairs** |
+
+We ran both versions again on the same RX 9060 XT 16 GB with 32 GB of RAM. The two portrait edits used the same conditions as the Beta 6 tests below. Beta 6 ran before Beta 6.1 for both reported pairs. The shorter input also ran on Beta 6.1 before Beta 6. That 164.175 s trial matched every pixel but was excluded from the timing summary because GPU sampling had a 3.875 s gap. We repeated that trial. Each run used a fresh ComfyUI process with no other server running. Both save nodes matched pixel for pixel within each pair. Times cover execution through PNG saving. One run per version per input cannot establish a typical speedup.
+
+For the longer instruction, median dedicated GPU memory rose from 10829 to 12180 MiB. For the shorter instruction it rose from 10797 to 12138 MiB. Median shared GPU memory stayed at 103 MiB in all four runs, measured from 75 seconds after the start until 7 seconds before the end. Other applications peaked at 2.83% GPU usage across 699 samples, excluding Windows desktop and system activity. No other GPU compute workload was detected. This change targets compatible reference workflows only.
+
 ## Q8_0 reference editing on Radeon, v0.3.0-beta.6
 
 Beta 6 includes the system RAM cache introduced in the internal Beta 5 build and the memory recheck from Beta 5.1. The table compares **Beta 6 with the internal Beta 5.1 build**. Beta 4 was the previous public release. The older measurements below used different workloads and memory conditions, so their percentages cannot be combined with this comparison.

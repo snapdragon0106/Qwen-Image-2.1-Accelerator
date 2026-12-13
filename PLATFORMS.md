@@ -63,6 +63,10 @@ Beta 6 can move the two reference caches to system RAM at the native BF16 precis
 
 The host cache needs about 4 GiB plus at least 3 GiB of headroom. When RAM is tight, the engine first asks ComfyUI to release inactive cache entries. If necessary it can also release reusable outputs of the current graph, so the next run may reload models or recompute nodes. It checks available memory after each attempt and retains the original placement if RAM is still insufficient. Set `Q21_RAM_RETRY=0` to skip eviction and use only immediately available RAM.
 
+Beta 6.1 checks dedicated GPU memory again after loading the verified Q8_0 denoiser. With a weight budget of at least 7368 MiB and at least 7367 MiB of loaded weights, the engine may keep a BF16 prefix of up to ten blocks per slot on the GPU. It budgets for two conditioning slots and reserves an estimated 2.25 GiB for working space including first-block allocations. Per-slot allocations are contiguous. The log line `GPU prefix layers per slot` gives the planned count. The native cache handles all remaining blocks. If a buffer allocation fails, that slot uses native storage.
+
+The policy requires the verified Qwen, attention and cache implementations. The extra GPU memory can be counterproductive if another application starts using the GPU during sampling. Set `Q21_GPU_PREFIX=0` to restore Beta 6 placement. This optimization does not share reference data across sampling runs.
+
 - Set `Q21_RESIDENT_GIB=0` before launch to remove the additional weight limit. The default is `auto`. A positive value sets a per-denoiser budget in GiB on compatible CPU-offload patchers. Activations, caches, transfer buffers, CLIP and the VAE require additional space. This setting does not guarantee that a workflow will fit.
 - Use `--reserve-vram 3` to set ComfyUI's general reserve to 3 GiB. The Radeon launcher still defaults to 1.5 GiB.
 - Run `tools/check_weights.py` with `--all` to check every supported two-dimensional weight matrix against the installed ComfyUI-GGUF. The BF16 path uses a read-only view of the stored bits during inference. It does not recover information lost in a quantized checkpoint.

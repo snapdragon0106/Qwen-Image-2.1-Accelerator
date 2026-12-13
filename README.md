@@ -9,16 +9,24 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.6 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.6.1 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.6.1.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
 
+### Beta 6.1 reference edits
+
+Start the launcher in the newly extracted folder and check for `Beta 6.1` in the `[Q21] Engine loaded` line. See [measurements and test conditions](BENCHMARKS.md).
+
+On the verified 16 GB Windows Radeon setup, eligible Q8_0 edits can keep reference keys and values on the GPU for **up to 10 layers** per condition, starting at the first layer. The remaining layers stay in system RAM. Both positive and negative caches retain BF16 precision. Keeping 10 layers per condition uses about 1.3 GiB of additional dedicated VRAM in total and reduces transfers during sampling.
+
+The engine checks available dedicated VRAM after loading the denoiser. Look for `[Q21] GPU prefix layers per slot` to see how many layers it selected per condition. If there is too little room, it keeps the Beta 6 RAM placement. Set `Q21_GPU_PREFIX=0` before launch to select that placement manually.
+
 ### Beta 6 reference edits
 
-On the tested RX 9060 XT, two Q8_0 edits averaged **167.93 seconds**, down 9.0% from 184.60 seconds with the internal Beta 5.1 build. Both edits matched the earlier outputs pixel for pixel. Text-only timing was similar. See [test conditions and limitations](BENCHMARKS.md). When upgrading, start the launcher in the newly extracted folder and check for `Beta 6` in the `[Q21] Engine loaded` line.
+In the earlier Beta 6 comparison on the RX 9060 XT, two Q8_0 edits averaged 167.93 seconds, down 9.0% from 184.60 seconds with the internal Beta 5.1 build. Both edits matched the earlier outputs pixel for pixel. Text-only timing was similar.
 
-The first public release since Beta 4 includes the memory changes from Beta 5 and 5.1. ComfyUI can keep both reference key/value caches in system RAM at BF16 precision, leaving room for up to 7.5 GiB of denoiser weights on the GPU. The log shows `[Q21] Native host prefix cache, unchanged precision` and the actual `Denoiser weights` in MiB. Longer edits with 1281–1558 combined image and text rows now use tiled FP32 projections when the first byte comparison for that shape passes.
+Beta 6 incorporated the memory changes from Beta 5 and 5.1. ComfyUI can keep both reference caches in system RAM at BF16 precision, leaving room for up to 7.5 GiB of denoiser weights on the GPU. The log shows `[Q21] Native host prefix cache, unchanged precision` and the actual `Denoiser weights` in MiB. Longer edits with 1281–1558 combined image and text rows use tiled FP32 projections when the first byte comparison for that shape passes.
 
 The automatic cache placement requires a verified Windows Radeon configuration, Q8_0, a direct Euler / simple sampler, CFG above 1, batch 1 and a single reference matching the output latent shape. The image must have 4096 or 4128 tokens. Encoded positive and negative text lengths must differ and each must be at most 512 tokens. The initial automatic weight budget must be at least 2 GiB and below 6 GiB.
 
