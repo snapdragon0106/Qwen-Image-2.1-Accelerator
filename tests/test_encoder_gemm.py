@@ -15,6 +15,9 @@ class EncoderTests(unittest.TestCase):
         self.assertTrue(gemm.supports((1, 1061, 4096), (1024, 4096)))
         self.assertTrue(gemm.supports((1, 1163, 4096), (12288, 4096)))
         self.assertTrue(gemm.supports((4128, 1152), (4304, 1152)))
+        for n, k in gemm.VISION:
+            for rows in (4095, 4096, 4097, 4128, 4129):
+                self.assertEqual(gemm.supports((rows, k), (n, k)), rows in (4096, 4128))
         for shape in (
             (2, 1163, 4096),
             (1, 1559, 4096),
@@ -55,14 +58,18 @@ class EncoderDeviceTests(unittest.TestCase):
             (1221, 12288, 4096),
             (1286, 4096, 12288),
             (1163, 1024, 4096),
+            (4096, 4304, 1152),
+            (4096, 1152, 4304),
+            (4096, 3456, 1152),
+            (4096, 1152, 1152),
             (4128, 4304, 1152),
             (4128, 1152, 4304),
             (4128, 3456, 1152),
             (4128, 1152, 1152),
         ):
-            x = torch.randn((m, k) if m == 4128 else (1, m, k), device="cuda")
+            x = torch.randn((m, k) if m in (4096, 4128) else (1, m, k), device="cuda")
             w = torch.randn(n, k, device=x.device)
-            bias = torch.randn(n, device=x.device) if m == 4128 else None
+            bias = torch.randn(n, device=x.device) if m in (4096, 4128) else None
             expected = F.linear(x, w, bias)
             actual = gemm.linear(x, w, bias)
             self.assertTrue(torch.equal(actual.view(torch.int32), expected.view(torch.int32)), (m, n, k))

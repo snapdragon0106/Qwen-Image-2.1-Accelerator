@@ -15,7 +15,12 @@ LOG = logging.getLogger("qwen21")
 ENCODE = "TextEncodeQwenImage21"
 DIRECT_CFG = ContextVar("qwen21_direct_cfg", default=None)
 HAS_REFERENCE = ContextVar("qwen21_has_reference", default=True)
-TEXT_WEIGHT = ContextVar("qwen21_text_weight", default=None)
+MODEL_WEIGHT = ContextVar("qwen21_model_weight", default=None)
+DIRECT_QUANTS = {
+    "qwen-image-2.1-UC-Q8_0.gguf": "Q8_0",
+    "qwen-image-2.1-UC-Q4_K_M.gguf": "Q4_K",
+    omni.MODEL: "Q8_0",
+}
 ALLOWED = {
     "UnetLoaderGGUF",
     "CLIPLoader",
@@ -82,7 +87,7 @@ def stage_models(mm, clip, has_images=True):
         else:
             from .staging import fast_clip
 
-            with fast_clip(clip, has_images) as active:
+            with fast_clip(clip, has_images, weight_name=MODEL_WEIGHT.get()) as active:
                 yield active
     finally:
         mm.unload_model_and_clones(patcher)
@@ -347,7 +352,35 @@ class Dispatch:
         return result
 
 
-def sampler_layouts(profiled, route, reference, model, diffusion, args):
+def direct_rows(name, diffusion, args, reference):
+    """Known direct Euler workflows, independent of where ComfyUI stores the K/V cache."""
+    if os.getenv("Q21_DIRECT_LAYOUT", "1") != "1" or len(args) != 8:
+        return None
+    try:
+        kind = DIRECT_QUANTS.get(name)
+        if kind is None or tuple(args[3:5]) != ("euler", "simple"):
+            return None
+        shape = args[7]["samples"].shape
+        if shape not in ((1, 64, 64, 64), (1, 64, 86, 48), (1, 64, 48, 86)):
+            return None
+        if reference:
+            for branch in args[5:7]:
+                if len(branch) != 1:
+                    return None
+                refs = branch[0][1]["reference_latents"]
+                if len(refs) != 1 or refs[0].shape != shape:
+                    return None
+        blocks = diffusion.transformer_blocks
+        if len(blocks) != 32 or diffusion.inner_dim != 4096:
+            return None
+        if all(_kind(b.attn.to_q.weight) == kind for b in blocks):
+            return shape[2] * shape[3]
+    except (AttributeError, KeyError, IndexError, TypeError):
+        return None
+    return None
+
+
+def sampler_layouts(profiled, route, reference, model, diffusion, args, *, direct_weight=None):
     if not profiled:
         return None
     from .layout import Layouts
@@ -359,14 +392,20 @@ def sampler_layouts(profiled, route, reference, model, diffusion, args):
         if not square or os.getenv("Q21_TURBO_LAYOUT", "1") != "1" or not omni.verified_injection(model):
             return None
     layouts = Layouts()
+    rows = direct_rows(direct_weight, diffusion, args, reference) if route is None else None
+    if rows == 4096 and os.getenv("Q21_TEXT_WAVE", "1") == "1":
+        square = True
     layouts.text_wave = not reference and square
     layouts.square_reference = (
         reference
         and square
-        and route in ("standard", "turbo")
+        and (route in ("standard", "turbo") or rows == 4096)
         and os.getenv("Q21_SQUARE_REFERENCE", "1") == "1"
     )
-    if layouts.square_reference or route == "turbo":
+    layouts.portrait_reference = reference and rows == 4128
+    if rows and (layouts.text_wave or layouts.square_reference or layouts.portrait_reference):
+        LOG.info("[Q21] Direct %s: checked layouts, %d image tokens", direct_weight, rows)
+    elif layouts.square_reference or route == "turbo":
         LOG.info("[Q21] Omni %s: checked layouts, square reference=%s", route, layouts.square_reference)
     return layouts
 
@@ -397,7 +436,9 @@ def install():
         route = omni.ACTIVE.get()
         turbo = route == "turbo"
         reference = HAS_REFERENCE.get()
-        layouts = sampler_layouts(profiled, route, reference, model, diffusion, args)
+        layouts = sampler_layouts(
+            profiled, route, reference, model, diffusion, args, direct_weight=MODEL_WEIGHT.get()
+        )
         from . import prefetch
 
         read_ahead = profiled and os.getenv("Q21_READ_AHEAD") != "0"
@@ -409,7 +450,9 @@ def install():
         overlap = (
             read_ahead and (bool(host_args) or turbo_upload) and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
         )
-        square_blocks = bool(layouts and (layouts.text_wave or layouts.square_reference))
+        checked_blocks = bool(
+            layouts and (layouts.text_wave or layouts.square_reference or layouts.portrait_reference)
+        )
         if read_ahead and not overlap:
             prefetch.request(diffusion)
         with (
@@ -417,7 +460,7 @@ def install():
             prefetch.upload_hint(diffusion, overlap and (budget != limit or turbo_upload)),
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
-            tune_sampler(model, layouts, reference=reference, blocks=budget != limit or square_blocks),
+            tune_sampler(model, layouts, reference=reference, blocks=budget != limit or checked_blocks),
         ):
             if overlap and budget == limit and not turbo_upload:
                 prefetch.request(diffusion)
@@ -460,12 +503,12 @@ def install():
                 any(node.get("class_type") == "LoadImage" for node in graph.values())
             )
             name = None
-            if profile and not HAS_REFERENCE.get():
+            if profile:
                 name = omni.MODEL
-            elif cfg is not None and not HAS_REFERENCE.get():
+            elif cfg is not None:
                 sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
                 name = graph[sampler["inputs"]["model"][0]]["inputs"].get("unet_name")
-            weight = TEXT_WEIGHT.set(name)
+            weight = MODEL_WEIGHT.set(name)
             route_token = omni.ACTIVE.set(profile)
             start = perf_counter()
             try:
@@ -475,7 +518,7 @@ def install():
                 return result
             finally:
                 omni.ACTIVE.reset(route_token)
-                TEXT_WEIGHT.reset(weight)
+                MODEL_WEIGHT.reset(weight)
                 HAS_REFERENCE.reset(reference)
                 DIRECT_CFG.reset(token)
 
@@ -503,7 +546,7 @@ def install():
                     with (
                         stage_models(mm, clip, has_images=bool(images)) as active,
                         share_results(clip, vae if active else None, images, resolution),
-                        warm_weight(TEXT_WEIGHT.get() if active and not images else None),
+                        warm_weight(MODEL_WEIGHT.get() if active and not images else None),
                     ):
                         before_encode = None
                         if active and images and vae is not None:
@@ -539,4 +582,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 14", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 15 preview", os.environ.get("Q21_BACKEND", "auto"))

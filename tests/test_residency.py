@@ -1,5 +1,7 @@
+import os
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from extensions.qwen21.residency import GIB, choose_limit, limit_weights
 
@@ -23,7 +25,10 @@ class ResidencyTests(unittest.TestCase):
     def test_guided_encoder_keeps_room_for_image_and_temporary_buffers(self):
         from extensions.qwen21.residency import encoder_limit
 
-        self.assertEqual(encoder_limit(16 * GIB, 7 * GIB), 6 * GIB)
+        self.assertEqual(encoder_limit(16 * GIB, 7 * GIB), 5 * GIB)
+        self.assertEqual(encoder_limit(16 * GIB, 5 * GIB), 7 * GIB)
+        with patch.dict(os.environ, Q21_ENCODER_HEADROOM="0"):
+            self.assertEqual(encoder_limit(16 * GIB, 7 * GIB), 6 * GIB)
         self.assertEqual(encoder_limit(16 * GIB, 12 * GIB), 4 * GIB)
         for total, external in ((16 * GIB, None), (16 * GIB, 4 * GIB), (24 * GIB, 7 * GIB)):
             self.assertIsNone(encoder_limit(total, external))

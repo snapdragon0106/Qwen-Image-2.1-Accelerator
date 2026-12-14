@@ -157,6 +157,19 @@ class HostPrefixTests(unittest.TestCase):
             with self.run_budget() as budget:
                 self.assertEqual(budget, int(expected * r.GIB))
 
+    def test_near_two_gib_keeps_four_gib_scratch_and_requires_ram(self):
+        for mib in (1536, 2042, 2047):
+            self.limit = mib << 20
+            with self.run_budget() as budget:
+                self.assertEqual(budget, self.limit + 2 * r.GIB)
+                self.assertEqual(self.options["qwen_image21_cache"]["device"], "cpu")
+            with patch.dict(os.environ, Q21_HOST_PRESSURE="0"):
+                self.assert_inactive()
+            with patch.object(r, "host_ready", return_value=False):
+                self.assert_inactive()
+        self.limit = (1536 << 20) - 1
+        self.assert_inactive()
+
     def test_legacy_cap_keeps_host_cache_and_respects_low_budget(self):
         with patch.dict(os.environ, Q21_HOST_WEIGHTS="0"):
             for limit, expected in ((2, 4), (5.75, 4.5)):

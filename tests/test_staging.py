@@ -36,8 +36,9 @@ class StagingTests(unittest.TestCase):
     @patch.object(staging, "_supported", return_value=True)
     @patch.dict(os.environ, {"Q21_UPLOAD_HINT": "1", "Q21_READ_AHEAD": "1"})
     @patch("torch.__version__", "2.9.1+rocm7.2.1")
-    def test_async_hint_only_on_verified_reference(self, *_):
+    def test_async_hint_only_on_verified_runtime(self, *_):
         clip, tf, _ = fixture()
+        name = "qwen-image-2.1-UC-Q4_K_M.gguf"
         with (
             patch("extensions.qwen21.prefetch.upload_hint") as hint,
             patch("extensions.qwen21.prefetch.request") as direct,
@@ -45,15 +46,37 @@ class StagingTests(unittest.TestCase):
             with staging.fast_clip(clip, True):
                 hint.assert_called_once_with(clip.cond_stage_model, True, label="Encoder")
                 direct.assert_not_called()
-            with staging.fast_clip(clip, False):
+            with staging.fast_clip(clip, False, weight_name=name):
+                self.assertEqual(hint.call_count, 2)
+                direct.assert_not_called()
+            with (
+                patch.dict(os.environ, {"Q21_TEXT_UPLOAD": "0"}),
+                staging.fast_clip(clip, False, weight_name=name),
+            ):
                 direct.assert_called_once()
             with patch.dict(os.environ, {"Q21_READ_AHEAD": "0"}), staging.fast_clip(clip, True):
-                self.assertEqual(hint.call_count, 1)
+                self.assertEqual(hint.call_count, 2)
                 self.assertEqual(direct.call_count, 1)
 
             with patch("torch.__version__", "other"), staging.fast_clip(clip, True):
-                self.assertEqual(hint.call_count, 1)
+                self.assertEqual(hint.call_count, 2)
                 self.assertEqual(direct.call_count, 2)
+            hint.return_value.__enter__.return_value = False
+            with staging.fast_clip(clip, False, weight_name=name):
+                self.assertEqual(direct.call_count, 3)
+
+    @patch.object(staging, "_supported", return_value=True)
+    @patch("torch.__version__", "2.9.1+rocm7.2.1")
+    def test_q8_text_keeps_original_read_ahead(self, *_):
+        clip, _, _ = fixture()
+        with (
+            patch("extensions.qwen21.prefetch.upload_hint") as hint,
+            patch("extensions.qwen21.prefetch.request") as direct,
+        ):
+            for name in ("qwen-image-2.1-UC-Q8_0.gguf", "qwen-image-2.1-step90000-Q8_0.gguf", None):
+                with staging.fast_clip(clip, False, weight_name=name):
+                    hint.assert_not_called()
+            self.assertEqual(direct.call_count, 3)
 
     def test_unsupported_is_unchanged(self):
         clip, tf, _ = fixture()

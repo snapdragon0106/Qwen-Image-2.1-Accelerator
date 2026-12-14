@@ -61,7 +61,12 @@ def encoder_limit(total, external):
     remaining = total - external
     if remaining >= 12 * GIB:
         return None
-    return max(4 * GIB, min(7 * GIB, remaining - 3 * GIB))
+    # Driver allocations can grow by more than 2 GiB after this first
+    # measurement. Keep room for both those allocations and the FP32 workspace.
+    scratch = 3 * GIB
+    if remaining < 11 * GIB and os.getenv("Q21_ENCODER_HEADROOM", "1") == "1":
+        scratch = 4 * GIB
+    return max(4 * GIB, min(7 * GIB, remaining - scratch))
 
 
 def guided_encoder_limit(patcher, *, reuse=False, turbo=False):
@@ -219,9 +224,13 @@ def sampling_budget(model, limit, args):
     key = "qwen_image21_cache"
     settings = getattr(model, "model_options", None)
     options = settings.get("transformer_options") if isinstance(settings, dict) else None
+    # A 2 GiB cutoff made a few MiB of desktop VRAM decide whether both
+    # 2 GiB prefixes competed with the model on the GPU. At 1.5 GiB we still
+    # have 7.5 GiB usable (the guided limit subtracts 6 GiB before this).
+    minimum = 1536 << 20 if os.getenv("Q21_HOST_PRESSURE", "1") == "1" else 2 * GIB
     enabled = (
         limit is not None
-        and 2 * GIB <= limit < 6 * GIB
+        and minimum <= limit < 6 * GIB
         and os.getenv("Q21_RESIDENT_GIB", "auto") == "auto"
         and os.getenv("Q21_HOST_PREFIX", "1") == "1"
         and os.getenv("Q21_PREFIX") != "0"
@@ -257,10 +266,12 @@ def sampling_budget(model, limit, args):
     options[key] = policy
     try:
         LOG.info("[Q21] Native host prefix cache, unchanged precision")
-        if budget >= 7368 * 2**20 and os.getenv("Q21_GPU_PREFIX", "1") == "1":
+        if os.getenv("Q21_GPU_PREFIX", "1") == "1" and (
+            budget >= 7368 * 2**20 or os.getenv("Q21_HOST_STREAM", "1") == "1"
+        ):
             from .window import tiered_prefix
 
-            with tiered_prefix(model):
+            with tiered_prefix(model, allow_layers=budget >= 7368 * 2**20):
                 yield budget
         else:
             yield budget

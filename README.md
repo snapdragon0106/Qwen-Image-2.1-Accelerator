@@ -1,6 +1,12 @@
 # Qwen Image 2.1 for Radeon
 
-[Download Beta 14](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.14.zip) · [Benchmark details](BENCHMARKS.md#beta-14-vs-beta-13) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+[Download Beta 15](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.15.zip) · [Benchmark details](BENCHMARKS.md#beta-15) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+
+**9m 02s → 2m 18s. Same 25 steps. Every RGB pixel matched.**
+
+On an RX 9060 XT 16 GB under VRAM pressure, Beta 14 missed a memory cutoff by 5.5 MiB. Beta 15 kept more weights on the GPU and overlapped transfers with computation. This was one UC Q8_0 edit. Background load varied. [See all three comparisons and the text-only change we dropped](BENCHMARKS.md#beta-15).
+
+### Earlier results · Beta 14
 
 **A 35-step edit went from 4m 33s to 2m 58s on a 16 GB Radeon.** The two PNGs decoded to identical RGB pixels. We changed how ComfyUI runs the math and moves weights, keeping the model, seed, resolution and all 35 steps fixed.
 
@@ -11,7 +17,7 @@ These are small, hardware-specific tests. The text improvement was just 0.35 s i
 ## Try the same edit
 
 1. Start with a working Qwen Image 2.1 installation using [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF). Extract the ZIP beside `ComfyUI_windows_portable`. Leave your existing custom nodes in place.
-2. Close the previous server after jobs finish. Run `Start-QwenImage-Fast.cmd --reuse-reference` from a terminal in the extracted folder. Look for `[Q21] Engine loaded` and `Beta 14`. Your usual launcher still works independently.
+2. Close the previous server after jobs finish. Run `Start-QwenImage-Fast.cmd --reuse-reference` from a terminal in the extracted folder. Look for `[Q21] Engine loaded` and `Beta 15 preview`. Your usual launcher still works independently.
 3. Drag [35-step edit](workflows/omni-35-edit.json), [Turbo 8 edit](workflows/omni-8-edit.json) or [Turbo 4 text](workflows/omni-4-text.json) into ComfyUI. For edits, choose your own input. The sample asks for a red teapot to turn blue. Original Japanese prompts are retained for reproducibility.
 4. Use [Omni step 90000 Q8_0](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized), Qwen3-VL 8B INT8 ConvRot and the Qwen 2.1 BF16 VAE. Turbo also needs the matching [4- or 8-step adapter](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1) and ComfyUI's bypass LoRA loader. Keep the filenames in the examples for automatic detection. Weights are separate downloads.
 
@@ -36,14 +42,14 @@ A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It
 ## Start with a working ComfyUI setup
 
 1. Confirm that [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) can run your Qwen Image 2.1 workflow. The loader directory must be named `custom_nodes/ComfyUI-GGUF`. Use your own compatible weights. See [tested versions and filenames](BENCHMARKS.md).
-2. Download the [v0.3.0-beta.14 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.14.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
+2. Download the [v0.3.0-beta.15 ZIP](https://github.com/snapdragon0106/qwen-image-21-radeon/archive/refs/tags/v0.3.0-beta.15.zip) and extract the repository **beside** `ComfyUI_windows_portable`. If using another location, set `Q21_HOME` to the directory containing that portable folder.
 3. Once existing jobs finish, close the other ComfyUI server. Run `Start-QwenImage-Fast.cmd`. The launcher uses your embedded Python and loads the extension only for this process. No package installation or model downloads are performed.
 4. Open [local ComfyUI](http://127.0.0.1:8188/). Drag in [text to image](workflows/qwen21_normal.json) or [reference edit](workflows/qwen21_image_edit.json). Select your own model filenames in the loaders. For editing, choose an input image. Queue the workflow and check the console for `[Q21]` messages and the decoder name.
 5. Stop with Ctrl+C after jobs finish. Your normal launcher still runs without this extension. Do not also copy the extension into custom_nodes.
 
 ### Beta 9 reference edits
 
-Launch from the new folder and look for `Beta 9` in the `[Q21] Engine loaded` line. To try all four changes on the tested Windows Radeon, select Q8_0 in `UnetLoaderGGUF` and use the [Beta 8 edit profile](#beta-8-reference-edits). The engine enables each optimization separately when the input shape and available memory allow it.
+Launch from the new folder and look for `Beta 15 preview` in the `[Q21] Engine loaded` line. To try all four changes on the tested Windows Radeon, select Q8_0 in `UnetLoaderGGUF` and use the [Beta 8 edit profile](#beta-8-reference-edits). The engine enables each optimization separately when the input shape and available memory allow it.
 
 | What changes | Set before launch to disable |
 |---|---|

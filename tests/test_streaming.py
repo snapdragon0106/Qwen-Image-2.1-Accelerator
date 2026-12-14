@@ -149,3 +149,35 @@ class StreamingTests(unittest.TestCase):
                     raise InterruptedError
                 self.assertNotIn("select_prefix_cache", vars(net))
         self.copy.synchronize.assert_called_once()
+
+    def test_partially_resident_weights_can_stream_without_placing_layers(self):
+        cache = self.cache
+        cache.store_device = torch.device("cpu")
+        cache.dtype = "default"
+        cache.slots = [cache.slot]
+
+        class Net:
+            def select_prefix_cache(self, key, size, device, options):
+                return cache, key == "hit"
+
+        net = Net()
+        patcher = NS(model=NS(diffusion_model=net), load_device=self.device, loaded_size=lambda: 4 << 30)
+        floor = (2304 << 20) + 2 * MAX_BLOCK_BYTES
+        with (
+            patch("extensions.qwen21.window._runtime_ok", return_value=True),
+            patch("extensions.qwen21.window.dedicated_usage") as used,
+            patch.object(torch.cuda, "get_device_properties", return_value=NS(total_memory=16 << 30)),
+        ):
+            for free, enabled, expected in (
+                (floor, "1", True),
+                (floor - 1, "1", False),
+                (floor, "0", False),
+            ):
+                used.return_value = (16 << 30) - free
+                with (
+                    patch.dict(os.environ, Q21_HOST_STREAM=enabled),
+                    tiered_prefix(patcher, allow_layers=False),
+                ):
+                    self.assertIs(net.select_prefix_cache("new", 1 << 30, self.device, {})[0], cache)
+                    reader, _ = net.select_prefix_cache("hit", 1 << 30, self.device, {})
+                    self.assertEqual(isinstance(reader, Reader), expected)

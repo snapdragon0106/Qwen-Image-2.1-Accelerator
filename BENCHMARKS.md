@@ -1,5 +1,19 @@
 # Reproducing a comparison
 
+## Beta 15
+
+One fresh server per run, 1024×1024, seed 20261017, 1.5 GiB VRAM reserve, RX 9060 XT 16 GB. We generated a red teapot or edited it to blue. Times cover job execution through saving. The graphs matched within each pair, with no cached nodes. All decoded RGB pixels matched.
+
+| Task | Beta 14 | Beta 15 | Time saved |
+|---|---:|---:|---:|
+| UC Q8_0 edit, Euler 25, CFG 4 | 542.111 s | 138.393 s | 74.5% |
+| UC Q4_K_M text, Euler 25, CFG 4 | 94.634 s | 84.315 s | 10.9% |
+| Omni Q8_0 Turbo 4 edit, CFG 1 | 71.374 s | 64.734 s | 9.3% |
+
+Another ComfyUI server was idle. Background GPU usage averaged 6.86% vs 4.39% during the UC edit. Its unusually large gain reflects a memory threshold. Beta 14 had a 2042.5 MiB weight budget, below the 2048 MiB cutoff. Beta 15 accepts 1536 MiB with enough host RAM, kept 3869.9 MiB of weights resident and streamed 1488 BF16 blocks. Checked attention and square vision kernels also ran. Individual contributions were not isolated.
+
+UC Q8_0 text keeps the Beta 14 loading path. Two experimental variants took 93.942 vs 93.225 s and 99.726 vs 96.974 s, so neither shipped. [Trial data and RGB hashes](beta15-trials.json) include both rejected trials as 5-uc-a and 5-uc-b.
+
 Tested on Windows 11, RX 9060 XT 16 GB (gfx1200), Python 3.12, PyTorch 2.9.1+rocm7.2.1, ComfyUI 0.41.0, comfy-kitchen 0.2.37 and ComfyUI-GGUF 373048b. The example workflows use the following filenames. Select your own legally obtained files or update the workflow inputs to match.
 
 | Loader | Example file |

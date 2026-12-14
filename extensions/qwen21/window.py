@@ -73,7 +73,7 @@ def _runtime_ok(net):
 
 
 @contextmanager
-def tiered_prefix(patcher):
+def tiered_prefix(patcher, *, allow_layers=True):
     net = patcher.model.diffusion_model
     if not _runtime_ok(net):
         yield
@@ -104,16 +104,22 @@ def tiered_prefix(patcher):
             layers = 0
             try:
                 used = dedicated_usage()
-                if used and patcher.loaded_size() >= 7367 * 2**20:
+                if used:
                     free = torch.cuda.get_device_properties(device).total_memory - used
-                    # Reserve space for the first block's activations before measuring from idle weights.
-                    layers = local_layers(MAX_BLOCK_BYTES, free - 768 * 2**20)
+                    if allow_layers and patcher.loaded_size() >= 7367 * 2**20:
+                        layers = local_layers(MAX_BLOCK_BYTES, free - 768 * 2**20)
                     LOG.info(
                         "[Q21] GPU prefix layers per slot %d, dedicated free %.1f MiB",
                         layers,
                         free / 2**20,
                     )
-                    if layers and os.getenv("Q21_STREAM", "1") == "1":
+                    # A partially loaded model can overlap host transfers too.
+                    # Keep the activation reserve plus both staging lanes free.
+                    host_only = (
+                        os.getenv("Q21_HOST_STREAM", "1") == "1"
+                        and free >= (2304 << 20) + 2 * MAX_BLOCK_BYTES
+                    )
+                    if (layers or host_only) and os.getenv("Q21_STREAM", "1") == "1":
                         from .streaming import PrefixTransfers
 
                         transfers = PrefixTransfers(device, MAX_BLOCK_BYTES)

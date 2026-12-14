@@ -20,7 +20,10 @@ def supports(x, w):
         and x[-1] == w[1]
         # Empty negative prompts with a single portrait can fall below 1070.
         # ReferenceOps compares these shorter sequences with native F.linear.
-        and ((1024 <= x[-2] <= 1558 and tuple(w) in TEXT) or (x[-2] == 4128 and tuple(w) in VISION))
+        and (
+            (1024 <= x[-2] <= 1558 and tuple(w) in TEXT)
+            or (x[-2] in (4096, 4128) and tuple(w) in VISION)
+        )
     )
 
 

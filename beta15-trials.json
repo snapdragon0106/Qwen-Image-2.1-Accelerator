@@ -1,0 +1,246 @@
+[
+  {
+    "old": {
+      "name": "14-6-uc-a",
+      "seconds": 542.111,
+      "background_mean": 6.86,
+      "background_max": 51.07,
+      "samples": 362,
+      "sha256_rgb": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+      "input": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+      "phases": {
+        "Positive conditioning": 34.486,
+        "Negative conditioning": 21.117,
+        "Encoding and unloading CLIP": 60.825,
+        "Sampling including model loading": 476.796
+      },
+      "denoiser_mib": [
+        "1982.9"
+      ],
+      "vram_external_mib": [
+        "6107.5",
+        "8117.5"
+      ]
+    },
+    "new": {
+      "name": "15-6-uc-a",
+      "seconds": 138.393,
+      "background_mean": 4.39,
+      "background_max": 22.03,
+      "samples": 100,
+      "sha256_rgb": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+      "input": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+      "phases": {
+        "Positive conditioning": 12.273,
+        "Negative conditioning": 5.326,
+        "Encoding and unloading CLIP": 24.988,
+        "Sampling including model loading": 108.605
+      },
+      "denoiser_mib": [
+        "3869.9"
+      ],
+      "vram_external_mib": [
+        "5945.9",
+        "8282.7"
+      ]
+    },
+    "changed": 0,
+    "maximum": 0,
+    "average": 0.0,
+    "reduction": 74.471,
+    "model": "qwen-image-2.1-UC-Q8_0.gguf",
+    "steps": 25
+  },
+  {
+    "old": {
+      "name": "14-5-uc-a",
+      "seconds": 93.225,
+      "background_mean": 1.36,
+      "background_max": 15.74,
+      "samples": 73,
+      "sha256_rgb": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 6.057,
+        "Negative conditioning": 0.886,
+        "Encoding and unloading CLIP": 7.706,
+        "Sampling including model loading": 79.225
+      },
+      "denoiser_mib": [
+        "6415.9"
+      ],
+      "vram_external_mib": [
+        "8070.6"
+      ]
+    },
+    "new": {
+      "name": "15-5-uc-a",
+      "seconds": 93.942,
+      "background_mean": 1.33,
+      "background_max": 9.91,
+      "samples": 72,
+      "sha256_rgb": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 5.373,
+        "Negative conditioning": 0.812,
+        "Encoding and unloading CLIP": 6.42,
+        "Sampling including model loading": 80.94
+      },
+      "denoiser_mib": [
+        "6449.9"
+      ],
+      "vram_external_mib": [
+        "8031.4"
+      ]
+    },
+    "changed": 0,
+    "maximum": 0,
+    "average": 0.0,
+    "reduction": -0.769,
+    "model": "qwen-image-2.1-UC-Q8_0.gguf",
+    "steps": 25
+  },
+  {
+    "old": {
+      "name": "14-5-q4-a",
+      "seconds": 94.634,
+      "background_mean": 0.95,
+      "background_max": 8.69,
+      "samples": 73,
+      "sha256_rgb": "e93771246574e427472277a607e20094bcc8fe710e47a7e51d6a0a241b20fac0",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 5.564,
+        "Negative conditioning": 0.821,
+        "Encoding and unloading CLIP": 7.122,
+        "Sampling including model loading": 84.082
+      },
+      "denoiser_mib": [],
+      "vram_external_mib": []
+    },
+    "new": {
+      "name": "15-5-q4-a",
+      "seconds": 84.315,
+      "background_mean": 1.11,
+      "background_max": 5.77,
+      "samples": 66,
+      "sha256_rgb": "e93771246574e427472277a607e20094bcc8fe710e47a7e51d6a0a241b20fac0",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 4.126,
+        "Negative conditioning": 0.778,
+        "Encoding and unloading CLIP": 5.12,
+        "Sampling including model loading": 75.718
+      },
+      "denoiser_mib": [],
+      "vram_external_mib": []
+    },
+    "changed": 0,
+    "maximum": 0,
+    "average": 0.0,
+    "reduction": 10.904,
+    "model": "qwen-image-2.1-UC-Q4_K_M.gguf",
+    "steps": 25
+  },
+  {
+    "old": {
+      "name": "14-4-omni-a",
+      "seconds": 71.374,
+      "background_mean": 1.13,
+      "background_max": 6.58,
+      "samples": 47,
+      "sha256_rgb": "06c9ff87d2d0b753a67e9d182daa81751a7d341405bbf46bc7801591b93ceb1b",
+      "input": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+      "phases": {
+        "Positive conditioning": 13.443,
+        "Encoding and unloading CLIP": 20.413,
+        "Sampling including model loading": 44.875
+      },
+      "denoiser_mib": [
+        "3642.0"
+      ],
+      "vram_external_mib": [
+        "5951.0",
+        "8257.1"
+      ]
+    },
+    "new": {
+      "name": "15-4-omni-a",
+      "seconds": 64.734,
+      "background_mean": 3.22,
+      "background_max": 21.43,
+      "samples": 47,
+      "sha256_rgb": "06c9ff87d2d0b753a67e9d182daa81751a7d341405bbf46bc7801591b93ceb1b",
+      "input": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+      "phases": {
+        "Positive conditioning": 11.843,
+        "Encoding and unloading CLIP": 16.604,
+        "Sampling including model loading": 42.108
+      },
+      "denoiser_mib": [
+        "3606.0"
+      ],
+      "vram_external_mib": [
+        "5950.5",
+        "8294.5"
+      ]
+    },
+    "changed": 0,
+    "maximum": 0,
+    "average": 0.0,
+    "reduction": 9.303,
+    "model": "qwen-image-2.1-step90000-Q8_0.gguf",
+    "steps": 4
+  },
+  {
+    "old": {
+      "name": "14-5-uc-b",
+      "seconds": 96.974,
+      "background_mean": 1.99,
+      "background_max": 2.46,
+      "samples": 66,
+      "sha256_rgb": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 6.615,
+        "Negative conditioning": 0.826,
+        "Encoding and unloading CLIP": 8.426,
+        "Sampling including model loading": 81.833
+      },
+      "denoiser_mib": [
+        "6432.9"
+      ],
+      "vram_external_mib": [
+        "8054.4"
+      ]
+    },
+    "new": {
+      "name": "15-5-uc-b",
+      "seconds": 99.726,
+      "background_mean": 2.14,
+      "background_max": 10.16,
+      "samples": 62,
+      "sha256_rgb": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "input": null,
+      "phases": {
+        "Positive conditioning": 6.692,
+        "Negative conditioning": 0.828,
+        "Encoding and unloading CLIP": 7.879,
+        "Sampling including model loading": 84.913
+      },
+      "denoiser_mib": [
+        "6347.9"
+      ],
+      "vram_external_mib": [
+        "8144.2"
+      ]
+    },
+    "changed": 0,
+    "maximum": 0,
+    "average": 0.0,
+    "reduction": -2.838,
+    "model": "qwen-image-2.1-UC-Q8_0.gguf",
+    "steps": 25
+  }
+]

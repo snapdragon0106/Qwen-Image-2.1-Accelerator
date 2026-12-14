@@ -49,12 +49,17 @@ class PrefetchTests(unittest.TestCase):
 
         with patch.object(prefetch, "_send", side_effect=send) as hint:
             with self.assertRaisesRegex(ValueError, "cancel"):
-                with prefetch.upload_hint(model, True, available=10 << 30):
+                with prefetch.upload_hint(model, True, available=10 << 30) as started_worker:
+                    self.assertTrue(started_worker)
+                    self.assertFalse(prefetch.file_hint_ready(12 << 30, 7 << 30))
+                    self.assertTrue(prefetch.file_hint_ready(13 << 30, 7 << 30))
                     self.assertTrue(started.wait(3))
                     self.assertFalse(finished.is_set())
                     release.set()
                     raise ValueError("cancel")
             self.assertTrue(finished.is_set())
+            self.assertTrue(prefetch.file_hint_ready(10 << 30, 7 << 30))
+            self.assertFalse(prefetch.file_hint_ready((10 << 30) - 1, 7 << 30))
             hint.assert_called_once_with([(data.data_ptr(), data.nbytes)])
 
     def test_skipped_upload_does_not_keep_weights_alive(self):
@@ -64,7 +69,8 @@ class PrefetchTests(unittest.TestCase):
         weights = [torch.empty(2**20, dtype=torch.uint8)]
         storage = ref(weights[0].untyped_storage())
         model = NS(parameters=lambda: iter(weights))
-        with prefetch.upload_hint(model, True, available=0):
+        with prefetch.upload_hint(model, True, available=0) as started_worker:
+            self.assertFalse(started_worker)
             weights.clear()
             gc.collect()
             self.assertTrue(storage() is None)

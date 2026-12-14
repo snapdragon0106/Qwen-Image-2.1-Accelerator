@@ -1,6 +1,7 @@
 """Give Windows a sorted read-ahead hint before transferring large CPU weights."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import ctypes as ct
 from threading import Thread
 import logging
@@ -8,7 +9,9 @@ import os
 from time import perf_counter
 
 LOG = logging.getLogger("qwen21")
+_UPLOAD_BYTES = ContextVar("q21_upload_bytes", default=0)
 WEIGHT_SIZES = {
+    "qwen-image-2.1-UC-Q4_K_M.gguf": 4604558112,
     "qwen-image-2.1-UC-Q8_0.gguf": 7591557920,
     "qwen-image-2.1-step90000-Q8_0.gguf": 7687183136,
 }
@@ -42,6 +45,13 @@ def _warm_file(path):
         LOG.debug("[Q21] GGUF file hint unavailable: %s", exc)
 
 
+def file_hint_ready(available, size):
+    # A second hint may run before the encoder worker faults in its pages.
+    # Don't count that still-free memory twice.
+    reserved = _UPLOAD_BYTES.get()
+    return available >= 10 << 30 and (not reserved or available >= size + reserved + (5 << 30))
+
+
 @contextmanager
 def warm_weight(name):
     worker = None
@@ -61,7 +71,7 @@ def warm_weight(name):
                 path
                 and not path.startswith("\\\\")
                 and os.path.getsize(path) == WEIGHT_SIZES[name]
-                and psutil.virtual_memory().available >= 10 << 30
+                and file_hint_ready(psutil.virtual_memory().available, WEIGHT_SIZES[name])
             ):
                 task = Thread(target=_warm_file, args=(path,), name="Q21-GGUF-hint")
                 task.start()
@@ -160,10 +170,12 @@ def upload_hint(model, enabled, available=None, *, label="Denoiser"):
     """Start before upload when memory allows. Keep mapped pages alive
     until Windows returns, even if the first layer already moved to the GPU.
     """
-    worker = _start_hint(model, available, label) if enabled else None
+    worker, size = _start_hint(model, available, label) if enabled else (None, 0)
+    token = _UPLOAD_BYTES.set(_UPLOAD_BYTES.get() + size)
     try:
-        yield
+        yield worker is not None
     finally:
+        _UPLOAD_BYTES.reset(token)
         if worker is not None:
             worker.join()
 
@@ -188,7 +200,7 @@ def _start_hint(model, available, label):
         if total and available >= total + (5 << 30):
             task = Thread(target=_hint_upload, args=(spans, label, owners), name="Q21-read-ahead")
             task.start()
-            return task
+            return task, total
     except (
         ImportError,
         OSError,
@@ -199,4 +211,4 @@ def _start_hint(model, available, label):
         MemoryError,
     ) as exc:
         LOG.debug("[Q21] Cannot start read-ahead: %s", exc)
-    return None
+    return None, 0

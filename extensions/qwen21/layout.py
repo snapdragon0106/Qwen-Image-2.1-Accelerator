@@ -83,6 +83,7 @@ class Layouts:
         self.wave = None
         self.text_wave = False
         self.square_reference = False
+        self.portrait_reference = False
         self.tiled = False
         self.wave_gemm = os.getenv("Q21_WAVE_GEMM", "1") == "1"
         self.wave_attention = os.getenv("Q21_WAVE_ATTN", "1") == "1"

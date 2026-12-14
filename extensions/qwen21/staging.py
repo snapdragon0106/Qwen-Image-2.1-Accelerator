@@ -107,7 +107,7 @@ def release_vae(mm, clip, vae):
 
 
 @contextmanager
-def fast_clip(clip, has_images):
+def fast_clip(clip, has_images, *, weight_name=None):
     """Run inside stage_models, immediately before its unconditional unload."""
     if not _supported(clip):
         yield False
@@ -142,12 +142,21 @@ def fast_clip(clip, has_images):
 
             import torch
 
+            # Only Q4_K_M improved in the text-only A/B runs. Keep the
+            # synchronous encoder hint and concurrent GGUF warmup for Q8_0.
+            q4_text = (
+                weight_name == "qwen-image-2.1-UC-Q4_K_M.gguf"
+                and os.getenv("Q21_TEXT_UPLOAD", "1") == "1"
+            )
             if (
-                has_images
+                (has_images or q4_text)
                 and torch.__version__ == "2.9.1+rocm7.2.1"
                 and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
             ):
-                with prefetch.upload_hint(model, True, label="Encoder"):
+                with prefetch.upload_hint(model, True, label="Encoder") as started:
+                    # Preserve the synchronous text hint if RAM is too tight for a worker.
+                    if not has_images and not started:
+                        prefetch.request(model)
                     yield True
                 return
             prefetch.request(model)
