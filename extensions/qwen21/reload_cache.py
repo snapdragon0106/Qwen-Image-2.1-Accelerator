@@ -119,9 +119,10 @@ def source_key(images, resolution):
 
 
 @contextmanager
-def share_results(clip, owner, images, resolution):
-    """Called only from the verified direct graph inside fast_clip before .to()."""
+def share_results(clip, owner, images, resolution, *, overlap=False):
+    """Yield memory-planning hints only. current() verifies every reused value."""
     state = None
+    hint = frozenset()
     pool = pending = None
     try:
         if _eligible(clip, owner) and (source := source_key(images, resolution)) is not None:
@@ -129,13 +130,13 @@ def share_results(clip, owner, images, resolution):
             model = clip.cond_stage_model
             tf = model.qwen3vl_8b.transformer
             # Capture stable CPU storages on the owning thread before any upload.
-            # An empty cache has nothing to read. Overlap the initial digest
-            # with VAE execution and publish only after hashing succeeds.
+            # The worker owns the detached CPU views until it finishes, even
+            # after .to() replaces the model parameters on the main thread.
             weights = {k: t.detach() for k, t in tf.state_dict().items()}
             previous = _slots.get(owner)
             if previous and previous[0][1][0] != source:
                 previous = None
-            if not previous:
+            if not previous or overlap:
                 pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Q21-hash")
                 pending = pool.submit(fingerprint, weights)
             settings = (
@@ -149,32 +150,49 @@ def share_results(clip, owner, images, resolution):
                 torch.backends.cuda.flash_sdp_enabled(),
                 torch.backends.cuda.mem_efficient_sdp_enabled(),
             )
-            key = (fingerprint(weights), settings) if previous else None
+            key = (fingerprint(weights), settings) if pending is None else None
             del weights
-            if previous and previous[0] != key:
-                LOG.info(
-                    "[Q21] Recomputed encoder: weights match=%s, settings match=%s",
-                    previous[0][0] == key[0],
-                    previous[0][1] == settings,
-                )
-            entries = previous[1].copy() if previous and previous[0] == key else {}
-            state = (clip, clip.patcher.patches_uuid, tf, tf.visual, entries)
-            if pending is not None:
+            entries = {}
+            if previous and previous[0][1] == settings:
+                if pending is not None or previous[0] == key:
+                    hint = frozenset(previous[1])
+
+            def resolve():
+                nonlocal key, previous
+                if previous is not None:
+                    # The first read, normally vision preprocessing after upload,
+                    # is the synchronization point. Never use the hint as data.
+                    if pending is not None:
+                        try:
+                            key = pending.result(), settings
+                        except _ERRORS as exc:
+                            LOG.info("[Q21] Recomputing encoder after failed fingerprint: %s", exc)
+                    if previous[0] == key:
+                        entries.update(previous[1])
+                    previous = None
+                    LOG.info(
+                        "[Q21] Encoder fingerprint ready after %.3fs, matched %d entries",
+                        perf_counter() - start,
+                        len(entries),
+                    )
+                return entries
+
+            state = (clip, clip.patcher.patches_uuid, tf, tf.visual, resolve)
+            initial = previous is None
+            if initial:
                 LOG.info("[Q21] Initial encoder fingerprint running alongside VAE")
+            elif pending is not None:
+                LOG.info("[Q21] Verifying encoder fingerprint during upload")
             else:
-                LOG.info(
-                    "[Q21] Encoder fingerprint %.3fs, matched %d entries",
-                    perf_counter() - start,
-                    len(entries),
-                )
+                resolve()
     except _ERRORS as e:
         LOG.info("[Q21] Cross-load reuse unavailable: %s", e)
     token = _active.set(state)
     try:
-        yield
+        yield hint if state is not None else frozenset()
         if state is not None and current(clip) is not None:
             try:
-                if pending is not None:
+                if initial:
                     key = pending.result(), settings
                 if key is not None and entries:
                     _slots[owner] = key, entries
@@ -191,7 +209,7 @@ def current(clip):
     state = _active.get()
     if state is None or state[0] is not clip:
         return None
-    _, revision, tf, visual, entries = state
+    _, revision, tf, visual, resolve = state
     if (
         revision is None
         or clip.patcher.patches_uuid != revision
@@ -200,4 +218,4 @@ def current(clip):
         or clip.cond_stage_model.model_lowvram
     ):
         return None
-    return entries
+    return resolve()

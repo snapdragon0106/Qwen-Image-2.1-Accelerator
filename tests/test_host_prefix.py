@@ -157,6 +157,30 @@ class HostPrefixTests(unittest.TestCase):
             with self.run_budget() as budget:
                 self.assertEqual(budget, int(expected * r.GIB))
 
+    def test_only_direct_uc_can_take_last_few_mib_from_host_prefix_scratch(self):
+        # 4.9 GiB of desktop allocations used to evict the last Q8 layers.
+        for before, after in ((7228, 7368), (6984, 7368), (6983, 6983), (7480, 7480)):
+            self.limit = (before - 2048) << 20
+            with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
+                self.assertEqual(budget, after << 20)
+                self.assertGreaterEqual(self.limit + (6 << 30) - budget, 3712 << 20)
+            with self.run_budget() as budget:
+                self.assertEqual(budget, before << 20)
+            with patch.dict(os.environ, Q21_FIT_Q8="0"):
+                with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
+                    self.assertEqual(budget, before << 20)
+            self.assertEqual(self.options, {})
+
+    def test_direct_uc_does_not_borrow_space_when_ram_or_fallback_disallows_it(self):
+        self.limit = 5140 << 20
+        with patch.object(r, "host_ready", return_value=False):
+            with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
+                self.assertEqual(budget, self.limit)
+                self.assertEqual(self.options, {})
+        with patch.dict(os.environ, Q21_HOST_WEIGHTS="0"):
+            with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
+                self.assertEqual(budget, 4608 << 20)
+
     def test_near_two_gib_keeps_four_gib_scratch_and_requires_ram(self):
         for mib in (1536, 2042, 2047):
             self.limit = mib << 20

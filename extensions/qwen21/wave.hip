@@ -48,18 +48,19 @@ extern "C" __global__ void q8_tile(const word* src, words* out) {
     }
 }
 
-// One 16-token tile per workgroup. K and V need different WMMA lane orders.
+// Dispatch neighboring heads along X to read adjacent regions of each token.
+// Keep the head-major output layout and both WMMA lane orders unchanged.
 // Fill the last tile with zeros. Attention masks the extra keys before softmax.
 extern "C" __global__ void pack_kv(const i8* pk, const i8* pv, const i8* k, const i8* v,
                                    i8* keys, i8* values, unsigned count, unsigned tokens) {
     __shared__ i8 tile[16][17];
     unsigned id = threadIdx.x, row = id / 16, col = id % 16;
-    unsigned token = blockIdx.x * 16 + row;
-    unsigned offset = (blockIdx.y * gridDim.x + blockIdx.x) * 256;
+    unsigned token = blockIdx.y * 16 + row;
+    unsigned offset = (blockIdx.x * gridDim.y + blockIdx.y) * 256;
     i8 key = {}, value = {};
     if (token < tokens) {
         bool prefix = token < count;
-        unsigned index = ((prefix ? token : token - count) * 32 + blockIdx.y) * 16 + col;
+        unsigned index = ((prefix ? token : token - count) * 32 + blockIdx.x) * 16 + col;
         key = prefix ? pk[index] : k[index];
         value = prefix ? pv[index] : v[index];
     }

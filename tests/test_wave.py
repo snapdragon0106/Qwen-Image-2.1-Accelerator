@@ -10,6 +10,61 @@ from extensions.qwen21 import layout, prefix
 
 
 class WaveTests(unittest.TestCase):
+    def test_pack_dispatches_neighboring_heads_before_next_token_tile(self):
+        from extensions.qwen21.wave import Wave
+
+        op = Wave.__new__(Wave)
+        op._run = Mock()
+        op.pack = object()
+        k = torch.empty((1, 4096, 4096), device="meta", dtype=torch.bfloat16)
+        keys, values = op._pack(k, k, k, k, 17)
+        self.assertEqual(keys.shape, (32, 258, 16, 128))
+        self.assertEqual(values.shape, keys.shape)
+        op._run.assert_called_once_with(op.pack, 32, 258, 256, k, k, k, k, keys, values, 17, 4113)
+
+    @torch.inference_mode()
+    def test_first_step_projections_require_verified_prefix_and_check_each_length(self):
+        layouts = layout.Layouts()
+        layouts.wave = Mock()
+        calls = []
+        layer = SimpleNamespace(
+            weight=SimpleNamespace(shape=(12288, 4096), tensor_type=SimpleNamespace(name="Q8_0"))
+        )
+
+        def run(x):
+            calls.append(layouts.tiled)
+            layouts.applied = layouts.tiled
+            return torch.tensor([int(layouts.tiled and x.shape[1] == 4253)])
+
+        def count(rows):
+            calls.clear()
+            x = SimpleNamespace(
+                ndim=3,
+                shape=(1, rows, 4096),
+                dtype=torch.bfloat16,
+                is_cuda=True,
+                is_contiguous=lambda: True,
+            )
+            self.assertEqual(layouts.linear(layer, run, x).item(), 0)
+            return tuple(calls)
+
+        self.assertEqual(count(4254), (False,))
+        layouts.prefix_base = 4128
+        self.assertEqual(count(4254), (True, False))
+        self.assertEqual(count(4254), (True,))
+        self.assertEqual(count(4253), (True, False))
+        self.assertEqual(count(4253), (False,))
+        self.assertEqual(count(4640), (True, False))
+        self.assertEqual(count(4641), (False,))
+        self.assertEqual(count(39), (False,))
+        layouts.prefix_base = 0
+        self.assertEqual(count(9), (True, False))
+        self.assertEqual(count(512), (True, False))
+        self.assertEqual(count(513), (False,))
+        self.assertEqual(count(0), (False,))
+        layouts.wave_gemm = False
+        self.assertEqual(count(9), (False,))
+
     def test_text_wave_only_for_single_square_q8(self):
         from extensions.qwen21.engine import text_wave_eligible
 
@@ -131,6 +186,27 @@ class WaveTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("Q21_TEST_HIP") == "1", "requires Radeon")
 class WaveDeviceTests(unittest.TestCase):
     @torch.inference_mode()
+    def test_pack_reference_split_tail_and_all_bf16_bits(self):
+        for count, current in ((0, 32), (0, 33), (17, 16), (31, 17), (33, 30)):
+            tokens = count + current
+            tiles = (tokens + 15) // 16
+
+            def source():
+                data = torch.randint(-32768, 32768, (1, tokens, 32, 128), dtype=torch.int16)
+                data = data.to(self.device)
+                padded = F.pad(data, (0, 0, 0, 0, 0, tiles * 16 - tokens))
+                bits = data.view(torch.bfloat16)
+                return bits[:, :count], bits[:, count:], padded
+
+            pk, k, raw_k = source()
+            pv, v, raw_v = source()
+            keys, values = self.wave._pack(k, v, pk, pv, count)
+            want_k = raw_k.view(tiles, 16, 32, 16, 8).permute(2, 0, 3, 1, 4)
+            want_v = raw_v.view(tiles, 2, 8, 32, 8, 2, 8).permute(3, 0, 4, 1, 5, 6, 2)
+            self.assertTrue(torch.equal(keys.view(torch.int16), want_k.reshape_as(keys)))
+            self.assertTrue(torch.equal(values.view(torch.int16), want_v.reshape_as(values)))
+
+    @torch.inference_mode()
     def test_text_attention_matches_packed_kv(self):
         def rand(n):
             return torch.randn((1, n, 4096), dtype=torch.bfloat16, device=self.device)
@@ -204,8 +280,8 @@ class WaveDeviceTests(unittest.TestCase):
             result = self.wave.decode(data, shape)
             self.assertTrue(result.t().is_contiguous())
             self.assertTrue(torch.equal(result.view(torch.int16), weight.view(torch.int16)))
-            x = torch.randn((1, 4128, k), device=self.device, dtype=torch.bfloat16)
-            for rows in (4096, 4128):
+            x = torch.randn((1, 4640, k), device=self.device, dtype=torch.bfloat16)
+            for rows in (9, 39, 512, 4096, 4111, 4128, 4201, 4254, 4640):
                 self.assertTrue(
                     torch.equal(
                         F.linear(x[:, :rows], result).view(torch.int16),

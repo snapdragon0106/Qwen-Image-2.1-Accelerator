@@ -111,13 +111,18 @@ class Wave:
             raise ValueError("Unsupported text attention input")
         return self._attention(q, k, v, k, v, 0)
 
-    def _attention(self, q, k, v, pk, pv, prefix):
+    def _pack(self, k, v, pk, pv, prefix):
         tokens = prefix + k.shape[1]
         tiles = (tokens + 15) // 16
+        keys = k.new_empty((32, tiles, 16, 128))
+        values = torch.empty_like(keys)
+        self._run(self.pack, 32, tiles, 256, pk, pv, k, v, keys, values, prefix, tokens)
+        return keys, values
+
+    def _attention(self, q, k, v, pk, pv, prefix):
+        tokens = prefix + k.shape[1]
         with torch.cuda.device(self.device):
-            keys = q.new_empty((32, tiles, 16, 128))
-            values = torch.empty_like(keys)
-            self._run(self.pack, tiles, 32, 256, pk, pv, k, v, keys, values, prefix, tokens)
+            keys, values = self._pack(k, v, pk, pv, prefix)
             out = torch.empty_like(q)
             self._run(self.attend, q.shape[1] // 16, 32, 32, q, keys, values, out, tokens)
             return out.flatten(2)

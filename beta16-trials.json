@@ -1,0 +1,1908 @@
+{
+  "device": "Radeon RX 9060 XT 16 GB",
+  "torch": "2.9.1+rocm7.2.1",
+  "platform": "Windows",
+  "model": "qwen-image-2.1-UC-Q8_0.gguf",
+  "resolution": 1024,
+  "steps": 25,
+  "seed": 20261017,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "cfg": 4,
+  "denoise": 1,
+  "synthesia_running": false,
+  "summary": {
+    "text": {
+      "pairs": 3,
+      "beta15_median_s": 80.692,
+      "beta16_median_s": 78.186,
+      "reduction_pct": 3.106,
+      "seconds_saved": 2.506,
+      "changed_pixels": 0
+    },
+    "teapot": {
+      "pairs": 2,
+      "beta15_median_s": 105.6915,
+      "beta16_median_s": 100.021,
+      "reduction_pct": 5.365,
+      "seconds_saved": 5.6705,
+      "changed_pixels": 0
+    },
+    "long_portrait": {
+      "pairs": 2,
+      "beta15_median_s": 110.6525,
+      "beta16_median_s": 103.375,
+      "reduction_pct": 6.577,
+      "seconds_saved": 7.2775,
+      "changed_pixels": 0
+    },
+    "long_portrait_color": {
+      "pairs": 2,
+      "beta15_median_s": 106.996,
+      "beta16_median_s": 92.6075,
+      "reduction_pct": 13.448,
+      "seconds_saved": 14.3885,
+      "changed_pixels": 0
+    },
+    "long_portrait_negative": {
+      "pairs": 1,
+      "beta15_median_s": 108.159,
+      "beta16_median_s": 96.783,
+      "reduction_pct": 10.518,
+      "seconds_saved": 11.376,
+      "changed_pixels": 0
+    }
+  },
+  "trials": [
+    {
+      "scenario": "text",
+      "order": "15-16",
+      "old": {
+        "name": "15-5-uc-quiet1",
+        "slot": "5",
+        "seconds": 80.692,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 5.13,
+          "Negative conditioning": 0.798,
+          "Encoding and unloading CLIP": 6.725,
+          "Sampling including model loading": 70.705
+        },
+        "gpu_samples": 65,
+        "other_mean": 0.0006,
+        "other_max": 0.0134,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8523,
+        "system_max": 6.2633,
+        "inference_mean": 82.0267,
+        "inference_max": 113.1576,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0043,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.48,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          4096
+        ],
+        "read_ahead_s": [
+          0.572,
+          2.079
+        ]
+      },
+      "new": {
+        "name": "16-5-uc-final1",
+        "slot": "5",
+        "seconds": 79.833,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 5.4,
+          "Negative conditioning": 0.791,
+          "Encoding and unloading CLIP": 6.957,
+          "Sampling including model loading": 69.612
+        },
+        "gpu_samples": 64,
+        "other_mean": 0.0002,
+        "other_max": 0.0073,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.952,
+        "system_max": 9.6662,
+        "inference_mean": 81.8125,
+        "inference_max": 112.6581,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.45,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          9,
+          39,
+          4096
+        ],
+        "read_ahead_s": [
+          0.549,
+          1.715
+        ]
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 0.859,
+      "reduction_pct": 1.065
+    },
+    {
+      "scenario": "teapot",
+      "order": "15-16",
+      "old": {
+        "name": "15-6-uc-quiet1",
+        "slot": "6",
+        "seconds": 105.194,
+        "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+        "input_sha256": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 11.162,
+          "Negative conditioning": 4.829,
+          "Encoding and unloading CLIP": 20.11,
+          "Sampling including model loading": 82.153
+        },
+        "gpu_samples": 83,
+        "other_mean": 0.0003,
+        "other_max": 0.0162,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8736,
+        "system_max": 10.4324,
+        "inference_mean": 86.3211,
+        "inference_max": 155.3684,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4676.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "ab3687b894f018452b4b72c9144ba3e646857339865045ac1253089f4351cee9",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "teapot",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.84,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4096
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-6-uc-final1",
+        "slot": "6",
+        "seconds": 99.909,
+        "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+        "input_sha256": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 9.777,
+          "Negative conditioning": 3.355,
+          "Encoding and unloading CLIP": 17.18,
+          "Sampling including model loading": 80.117
+        },
+        "gpu_samples": 78,
+        "other_mean": 0.0001,
+        "other_max": 0.0056,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8989,
+        "system_max": 10.7256,
+        "inference_mean": 87.8339,
+        "inference_max": 123.7755,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4676.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "ab3687b894f018452b4b72c9144ba3e646857339865045ac1253089f4351cee9",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "teapot",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.78,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4096,
+          4111,
+          4169
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 5.285,
+      "reduction_pct": 5.024
+    },
+    {
+      "scenario": "long_portrait",
+      "order": "15-16",
+      "old": {
+        "name": "15-ab-uc-quiet1",
+        "slot": "a",
+        "seconds": 109.732,
+        "rgb_sha256": "ed4da9e4e199da9348df528700edea5699d8cea56340a3a13cbe4fe1f343c607",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 11.859,
+          "Negative conditioning": 5.633,
+          "Encoding and unloading CLIP": 21.893,
+          "Sampling including model loading": 85.006
+        },
+        "gpu_samples": 85,
+        "other_mean": 0.002,
+        "other_max": 0.163,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.9081,
+        "system_max": 13.4599,
+        "inference_mean": 88.9045,
+        "inference_max": 172.6174,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4650.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "38d0375239ae6e22efa7f59f7894b1862cae144f1ed03862ff97b280f4b02e68",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.95,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-abc-uc-final1",
+        "slot": "a",
+        "seconds": 102.815,
+        "rgb_sha256": "ed4da9e4e199da9348df528700edea5699d8cea56340a3a13cbe4fe1f343c607",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 9.384,
+          "Negative conditioning": 3.92,
+          "Encoding and unloading CLIP": 17.449,
+          "Sampling including model loading": 82.71
+        },
+        "gpu_samples": 80,
+        "other_mean": 0.0001,
+        "other_max": 0.0046,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8952,
+        "system_max": 10.3775,
+        "inference_mean": 89.3742,
+        "inference_max": 135.6133,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4650.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "38d0375239ae6e22efa7f59f7894b1862cae144f1ed03862ff97b280f4b02e68",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.87,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128,
+          4245,
+          4253
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 6.917,
+      "reduction_pct": 6.304
+    },
+    {
+      "scenario": "long_portrait_color",
+      "order": "15-16",
+      "old": {
+        "name": "15-ab-uc-quiet1",
+        "slot": "b",
+        "seconds": 107.051,
+        "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 10.521,
+          "Negative conditioning": 5.86,
+          "Encoding and unloading CLIP": 20.526,
+          "Sampling including model loading": 82.94
+        },
+        "gpu_samples": 83,
+        "other_mean": 0.0001,
+        "other_max": 0.005,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.6572,
+        "system_max": 16.136,
+        "inference_mean": 89.4138,
+        "inference_max": 126.175,
+        "negative_cache_hit": false,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4607.5,
+          4685.0
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_color",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.94,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-abc-uc-final1",
+        "slot": "b",
+        "seconds": 92.696,
+        "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 8.58,
+          "Negative conditioning": 0.008,
+          "Encoding and unloading CLIP": 9.255,
+          "Sampling including model loading": 81.468
+        },
+        "gpu_samples": 72,
+        "other_mean": 0.0001,
+        "other_max": 0.0058,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.6779,
+        "system_max": 9.6889,
+        "inference_mean": 90.8457,
+        "inference_max": 126.6914,
+        "negative_cache_hit": true,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": true,
+        "outside_mib": [
+          4608.1,
+          4714.5
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_color",
+        "negative_cache_checked": true,
+        "image_encode_reused": true,
+        "denoising_last_s_per_step": 2.87,
+        "fp32_checked": 4,
+        "tiled_rows": [
+          4128,
+          4245,
+          4254
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 14.355,
+      "reduction_pct": 13.409
+    },
+    {
+      "scenario": "long_portrait",
+      "order": "16-15",
+      "old": {
+        "name": "15-abc-uc-final3",
+        "slot": "a",
+        "seconds": 111.573,
+        "rgb_sha256": "ed4da9e4e199da9348df528700edea5699d8cea56340a3a13cbe4fe1f343c607",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 12.163,
+          "Negative conditioning": 5.638,
+          "Encoding and unloading CLIP": 23.832,
+          "Sampling including model loading": 85.119
+        },
+        "gpu_samples": 89,
+        "other_mean": 0.0001,
+        "other_max": 0.0076,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.9514,
+        "system_max": 13.4582,
+        "inference_mean": 88.846,
+        "inference_max": 151.7381,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4650.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "38d0375239ae6e22efa7f59f7894b1862cae144f1ed03862ff97b280f4b02e68",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.95,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-ab-uc-final2",
+        "slot": "a",
+        "seconds": 103.935,
+        "rgb_sha256": "ed4da9e4e199da9348df528700edea5699d8cea56340a3a13cbe4fe1f343c607",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 9.532,
+          "Negative conditioning": 3.92,
+          "Encoding and unloading CLIP": 17.758,
+          "Sampling including model loading": 83.486
+        },
+        "gpu_samples": 82,
+        "other_mean": 0.0011,
+        "other_max": 0.0886,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8491,
+        "system_max": 12.1869,
+        "inference_mean": 86.6212,
+        "inference_max": 124.0011,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4650.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "38d0375239ae6e22efa7f59f7894b1862cae144f1ed03862ff97b280f4b02e68",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.87,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128,
+          4245,
+          4253
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 7.638,
+      "reduction_pct": 6.846
+    },
+    {
+      "scenario": "long_portrait_color",
+      "order": "16-15",
+      "old": {
+        "name": "15-abc-uc-final2",
+        "slot": "b",
+        "seconds": 106.941,
+        "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 10.487,
+          "Negative conditioning": 5.856,
+          "Encoding and unloading CLIP": 20.378,
+          "Sampling including model loading": 83.292
+        },
+        "gpu_samples": 83,
+        "other_mean": 0.0001,
+        "other_max": 0.0086,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.5676,
+        "system_max": 12.3817,
+        "inference_mean": 91.8236,
+        "inference_max": 129.9361,
+        "negative_cache_hit": false,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4607.5,
+          4685.0
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_color",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.94,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-ab-uc-final2",
+        "slot": "b",
+        "seconds": 92.519,
+        "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 8.221,
+          "Negative conditioning": 0.006,
+          "Encoding and unloading CLIP": 8.839,
+          "Sampling including model loading": 81.784
+        },
+        "gpu_samples": 71,
+        "other_mean": 0.0037,
+        "other_max": 0.257,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.7898,
+        "system_max": 8.4967,
+        "inference_mean": 91.9194,
+        "inference_max": 126.904,
+        "negative_cache_hit": true,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": true,
+        "outside_mib": [
+          4608.1,
+          4714.5
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_color",
+        "negative_cache_checked": true,
+        "image_encode_reused": true,
+        "denoising_last_s_per_step": 2.87,
+        "fp32_checked": 4,
+        "tiled_rows": [
+          4128,
+          4245,
+          4254
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 14.422,
+      "reduction_pct": 13.486
+    },
+    {
+      "scenario": "text",
+      "order": "16-15",
+      "old": {
+        "name": "15-5-uc-final2",
+        "slot": "5",
+        "seconds": 79.321,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 5.189,
+          "Negative conditioning": 0.731,
+          "Encoding and unloading CLIP": 6.632,
+          "Sampling including model loading": 69.344
+        },
+        "gpu_samples": 64,
+        "other_mean": 0.0001,
+        "other_max": 0.0048,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.9423,
+        "system_max": 9.4752,
+        "inference_mean": 83.8152,
+        "inference_max": 114.5067,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0044,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.47,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          4096
+        ],
+        "read_ahead_s": [
+          0.537,
+          0.531
+        ]
+      },
+      "new": {
+        "name": "16-5-uc-final2",
+        "slot": "5",
+        "seconds": 77.997,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 5.226,
+          "Negative conditioning": 0.766,
+          "Encoding and unloading CLIP": 6.772,
+          "Sampling including model loading": 67.798
+        },
+        "gpu_samples": 63,
+        "other_mean": 0.0001,
+        "other_max": 0.0044,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8118,
+        "system_max": 6.1921,
+        "inference_mean": 2906518184097.5454,
+        "inference_max": 183110645592953.0,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.44,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          9,
+          39,
+          4096
+        ],
+        "read_ahead_s": [
+          0.462,
+          0.415
+        ]
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 1.324,
+      "reduction_pct": 1.669
+    },
+    {
+      "scenario": "teapot",
+      "order": "15-16",
+      "old": {
+        "name": "15-6-uc-final2",
+        "slot": "6",
+        "seconds": 106.189,
+        "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+        "input_sha256": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 12.379,
+          "Negative conditioning": 4.834,
+          "Encoding and unloading CLIP": 21.029,
+          "Sampling including model loading": 81.828
+        },
+        "gpu_samples": 83,
+        "other_mean": 0.0001,
+        "other_max": 0.0074,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.8479,
+        "system_max": 13.2848,
+        "inference_mean": 85.01,
+        "inference_max": 130.4643,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4676.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "ab3687b894f018452b4b72c9144ba3e646857339865045ac1253089f4351cee9",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "teapot",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.85,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4096
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-6-uc-final3",
+        "slot": "6",
+        "seconds": 100.133,
+        "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+        "input_sha256": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 9.687,
+          "Negative conditioning": 3.35,
+          "Encoding and unloading CLIP": 17.803,
+          "Sampling including model loading": 79.57
+        },
+        "gpu_samples": 78,
+        "other_mean": 0.0001,
+        "other_max": 0.0044,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 1.0768,
+        "system_max": 20.2054,
+        "inference_mean": 88.7522,
+        "inference_max": 131.224,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          2338.1,
+          4676.2
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "ab3687b894f018452b4b72c9144ba3e646857339865045ac1253089f4351cee9",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "teapot",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.78,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4096,
+          4111,
+          4169
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 6.056,
+      "reduction_pct": 5.703
+    },
+    {
+      "scenario": "long_portrait_negative",
+      "order": "16-15",
+      "old": {
+        "name": "15-bc-uc-final5",
+        "slot": "c",
+        "seconds": 108.159,
+        "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 10.476,
+          "Negative conditioning": 5.83,
+          "Encoding and unloading CLIP": 21.818,
+          "Sampling including model loading": 82.972
+        },
+        "gpu_samples": 83,
+        "other_mean": 0.0001,
+        "other_max": 0.0045,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.617,
+        "system_max": 12.4147,
+        "inference_mean": 91.0258,
+        "inference_max": 126.3243,
+        "negative_cache_hit": false,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4607.5,
+          4685.0
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_negative",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.95,
+        "fp32_checked": 12,
+        "tiled_rows": [
+          4128
+        ],
+        "read_ahead_s": []
+      },
+      "new": {
+        "name": "16-bc-uc-final4",
+        "slot": "c",
+        "seconds": 96.783,
+        "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+        "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+        "shape": [
+          1376,
+          768,
+          3
+        ],
+        "cached_nodes": [
+          "3"
+        ],
+        "phases": {
+          "Positive conditioning": 9.213,
+          "Negative conditioning": 3.913,
+          "Encoding and unloading CLIP": 13.776,
+          "Sampling including model loading": 81.013
+        },
+        "gpu_samples": 76,
+        "other_mean": 0.0001,
+        "other_max": 0.0031,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.9089,
+        "system_max": 14.3125,
+        "inference_mean": 90.02,
+        "inference_max": 127.5447,
+        "negative_cache_hit": false,
+        "latent_cache_hit": true,
+        "vision_cache_hit_without_miss": true,
+        "outside_mib": [
+          4608.1,
+          4714.5
+        ],
+        "prefix_layers": [
+          10
+        ],
+        "denoiser_mib": [
+          7367.9
+        ],
+        "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 768,
+        "height": 1376,
+        "label": "long_portrait_negative",
+        "negative_cache_checked": false,
+        "image_encode_reused": true,
+        "denoising_last_s_per_step": 2.87,
+        "fp32_checked": 8,
+        "tiled_rows": [
+          4128,
+          4242,
+          4254
+        ],
+        "read_ahead_s": []
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 11.376,
+      "reduction_pct": 10.518
+    },
+    {
+      "scenario": "text",
+      "order": "15-16",
+      "old": {
+        "name": "15-5-uc-final3",
+        "slot": "5",
+        "seconds": 83.006,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 9.249,
+          "Negative conditioning": 0.739,
+          "Encoding and unloading CLIP": 10.803,
+          "Sampling including model loading": 68.87
+        },
+        "gpu_samples": 66,
+        "other_mean": 0.0001,
+        "other_max": 0.0045,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 0.9372,
+        "system_max": 8.5593,
+        "inference_mean": 81.4829,
+        "inference_max": 123.5315,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.48,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          4096
+        ],
+        "read_ahead_s": [
+          0.574,
+          0.414
+        ]
+      },
+      "new": {
+        "name": "16-5-uc-final3",
+        "slot": "5",
+        "seconds": 78.186,
+        "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+        "input_sha256": null,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "cached_nodes": [],
+        "phases": {
+          "Positive conditioning": 5.211,
+          "Negative conditioning": 0.761,
+          "Encoding and unloading CLIP": 6.841,
+          "Sampling including model loading": 67.928
+        },
+        "gpu_samples": 63,
+        "other_mean": 0.0029,
+        "other_max": 0.1271,
+        "synthesia_mean": 0.0,
+        "synthesia_max": 0.0,
+        "system_mean": 1.0665,
+        "system_max": 10.0,
+        "inference_mean": 82.3763,
+        "inference_max": 108.1422,
+        "negative_cache_hit": false,
+        "latent_cache_hit": false,
+        "vision_cache_hit_without_miss": false,
+        "outside_mib": [
+          4423.4
+        ],
+        "prefix_layers": [],
+        "denoiser_mib": [],
+        "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+        "other_pre_max": 0.0,
+        "synthesia_pre_max": 0.0,
+        "quiet": true,
+        "inference_steps": 25,
+        "width": 1024,
+        "height": 1024,
+        "label": "text",
+        "negative_cache_checked": false,
+        "image_encode_reused": false,
+        "denoising_last_s_per_step": 2.45,
+        "fp32_checked": 0,
+        "tiled_rows": [
+          9,
+          39,
+          4096
+        ],
+        "read_ahead_s": [
+          0.474,
+          0.476
+        ]
+      },
+      "cached_nodes_match": true,
+      "changed_pixels": 0,
+      "max_channel_difference": 0,
+      "seconds_saved": 4.82,
+      "reduction_pct": 5.807
+    }
+  ],
+  "additional_runs_unpaired": [
+    {
+      "name": "15-abc-uc-final2",
+      "slot": "a",
+      "seconds": 108.947,
+      "rgb_sha256": "ed4da9e4e199da9348df528700edea5699d8cea56340a3a13cbe4fe1f343c607",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [],
+      "phases": {
+        "Positive conditioning": 11.335,
+        "Negative conditioning": 5.614,
+        "Encoding and unloading CLIP": 21.138,
+        "Sampling including model loading": 85.051
+      },
+      "gpu_samples": 85,
+      "other_mean": 0.0221,
+      "other_max": 0.9692,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.7851,
+      "system_max": 9.7662,
+      "inference_mean": 89.1382,
+      "inference_max": 136.1217,
+      "negative_cache_hit": false,
+      "latent_cache_hit": false,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        2338.1,
+        4650.2
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "38d0375239ae6e22efa7f59f7894b1862cae144f1ed03862ff97b280f4b02e68",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.95,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-abc-uc-final2",
+      "slot": "c",
+      "seconds": 119.252,
+      "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [
+        "1",
+        "3"
+      ],
+      "phases": {
+        "Positive conditioning": 10.967,
+        "Negative conditioning": 5.843,
+        "Encoding and unloading CLIP": 30.206,
+        "Sampling including model loading": 84.081
+      },
+      "gpu_samples": 89,
+      "other_mean": 0.01,
+      "other_max": 0.8348,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.849,
+      "system_max": 8.3009,
+      "inference_mean": 82.1274,
+      "inference_max": 133.9843,
+      "negative_cache_hit": false,
+      "latent_cache_hit": true,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        4739.2,
+        4738.1
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_negative",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.94,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-abc-uc-final3",
+      "slot": "b",
+      "seconds": 108.924,
+      "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [
+        "3"
+      ],
+      "phases": {
+        "Positive conditioning": 10.771,
+        "Negative conditioning": 5.872,
+        "Encoding and unloading CLIP": 22.441,
+        "Sampling including model loading": 83.189
+      },
+      "gpu_samples": 87,
+      "other_mean": 0.0114,
+      "other_max": 0.985,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.671,
+      "system_max": 10.8718,
+      "inference_mean": 89.8892,
+      "inference_max": 129.3087,
+      "negative_cache_hit": false,
+      "latent_cache_hit": true,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        4607.5,
+        4685.0
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_color",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.95,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-abc-uc-final3",
+      "slot": "c",
+      "seconds": 115.955,
+      "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [
+        "1",
+        "3"
+      ],
+      "phases": {
+        "Positive conditioning": 10.533,
+        "Negative conditioning": 5.836,
+        "Encoding and unloading CLIP": 29.763,
+        "Sampling including model loading": 81.294
+      },
+      "gpu_samples": 90,
+      "other_mean": 0.007,
+      "other_max": 0.6085,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.7215,
+      "system_max": 10.4215,
+      "inference_mean": 83.2918,
+      "inference_max": 135.374,
+      "negative_cache_hit": false,
+      "latent_cache_hit": true,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        4739.2,
+        4738.1
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_negative",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.94,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-bc-uc-final4",
+      "slot": "b",
+      "seconds": 109.575,
+      "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [],
+      "phases": {
+        "Positive conditioning": 12.154,
+        "Negative conditioning": 5.644,
+        "Encoding and unloading CLIP": 21.909,
+        "Sampling including model loading": 85.195
+      },
+      "gpu_samples": 86,
+      "other_mean": 0.0001,
+      "other_max": 0.0061,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 1.0193,
+      "system_max": 24.4885,
+      "inference_mean": 87.4816,
+      "inference_max": 125.3501,
+      "negative_cache_hit": false,
+      "latent_cache_hit": false,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        2338.1,
+        4650.2
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": true,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_color",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.95,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-bc-uc-final4",
+      "slot": "c",
+      "seconds": 107.268,
+      "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [
+        "3"
+      ],
+      "phases": {
+        "Positive conditioning": 10.891,
+        "Negative conditioning": 5.817,
+        "Encoding and unloading CLIP": 20.853,
+        "Sampling including model loading": 83.091
+      },
+      "gpu_samples": 85,
+      "other_mean": 0.0085,
+      "other_max": 0.708,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.7257,
+      "system_max": 12.4739,
+      "inference_mean": 89.4735,
+      "inference_max": 138.3388,
+      "negative_cache_hit": false,
+      "latent_cache_hit": true,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        4607.5,
+        4685.0
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_negative",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.95,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "15-bc-uc-final5",
+      "slot": "b",
+      "seconds": 109.313,
+      "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [],
+      "phases": {
+        "Positive conditioning": 11.762,
+        "Negative conditioning": 5.624,
+        "Encoding and unloading CLIP": 21.455,
+        "Sampling including model loading": 84.908
+      },
+      "gpu_samples": 86,
+      "other_mean": 0.0,
+      "other_max": 0.0025,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.9161,
+      "system_max": 18.6825,
+      "inference_mean": 89.2581,
+      "inference_max": 163.6344,
+      "negative_cache_hit": false,
+      "latent_cache_hit": false,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        2338.1,
+        4650.2
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": true,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_color",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.95,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "16-6-uc-final2",
+      "slot": "6",
+      "seconds": 104.235,
+      "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+      "input_sha256": "339e02dda610cd18245c6dbe6d8735c00bdad34f572dc7c1124679ced3699cd4",
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "cached_nodes": [],
+      "phases": {
+        "Positive conditioning": 10.51,
+        "Negative conditioning": 3.352,
+        "Encoding and unloading CLIP": 19.007,
+        "Sampling including model loading": 82.032
+      },
+      "gpu_samples": 82,
+      "other_mean": 0.0086,
+      "other_max": 0.6587,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.9905,
+      "system_max": 17.3123,
+      "inference_mean": 84.3859,
+      "inference_max": 126.715,
+      "negative_cache_hit": false,
+      "latent_cache_hit": false,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        2338.1,
+        4676.2
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "ab3687b894f018452b4b72c9144ba3e646857339865045ac1253089f4351cee9",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 1024,
+      "height": 1024,
+      "label": "teapot",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.78,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4096,
+        4111,
+        4169
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "16-abc-uc-final1",
+      "slot": "c",
+      "seconds": 97.355,
+      "rgb_sha256": "7faec5ff0449c2e56121d2e5256e3a8382cbdfb0117a25f33fbd062c571e1692",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [
+        "3"
+      ],
+      "phases": {
+        "Positive conditioning": 9.761,
+        "Negative conditioning": 3.915,
+        "Encoding and unloading CLIP": 14.348,
+        "Sampling including model loading": 81.011
+      },
+      "gpu_samples": 76,
+      "other_mean": 0.0001,
+      "other_max": 0.0052,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.8844,
+      "system_max": 12.4927,
+      "inference_mean": 90.1652,
+      "inference_max": 133.1851,
+      "negative_cache_hit": false,
+      "latent_cache_hit": true,
+      "vision_cache_hit_without_miss": true,
+      "outside_mib": [
+        4634.1,
+        4741.6
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "54fecb929849bf7999b5af3522b59911cc5d5825d95491600b9938cd2c5cd61e",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": true,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_negative",
+      "negative_cache_checked": false,
+      "image_encode_reused": true,
+      "denoising_last_s_per_step": 2.87,
+      "fp32_checked": 8,
+      "tiled_rows": [
+        4128,
+        4242,
+        4254
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    },
+    {
+      "name": "16-bc-uc-final4",
+      "slot": "b",
+      "seconds": 105.809,
+      "rgb_sha256": "20d5b8d3d14d7909bf4fe1b5c8fd2709edb10d6397d55231052b8142eba02bb0",
+      "input_sha256": "e689159f6967b16efb42bf6a31762df547f84c1a19ec02e51baf937d607fc532",
+      "shape": [
+        1376,
+        768,
+        3
+      ],
+      "cached_nodes": [],
+      "phases": {
+        "Positive conditioning": 10.154,
+        "Negative conditioning": 3.919,
+        "Encoding and unloading CLIP": 20.201,
+        "Sampling including model loading": 82.923
+      },
+      "gpu_samples": 83,
+      "other_mean": 0.0135,
+      "other_max": 1.0205,
+      "synthesia_mean": 0.0,
+      "synthesia_max": 0.0,
+      "system_mean": 0.9616,
+      "system_max": 15.8821,
+      "inference_mean": 87.1389,
+      "inference_max": 155.5258,
+      "negative_cache_hit": false,
+      "latent_cache_hit": false,
+      "vision_cache_hit_without_miss": false,
+      "outside_mib": [
+        2338.1,
+        4650.2
+      ],
+      "prefix_layers": [
+        10
+      ],
+      "denoiser_mib": [
+        7367.9
+      ],
+      "graph_sha256": "103e2f0dd5cee206012b041be78ff1837529e84d9a54ba98bf28b3217210b32a",
+      "other_pre_max": 0.0,
+      "synthesia_pre_max": 0.0,
+      "quiet": false,
+      "inference_steps": 25,
+      "width": 768,
+      "height": 1376,
+      "label": "long_portrait_color",
+      "negative_cache_checked": false,
+      "image_encode_reused": false,
+      "denoising_last_s_per_step": 2.88,
+      "fp32_checked": 12,
+      "tiled_rows": [
+        4128,
+        4245,
+        4254
+      ],
+      "read_ahead_s": [],
+      "paired": false
+    }
+  ]
+}

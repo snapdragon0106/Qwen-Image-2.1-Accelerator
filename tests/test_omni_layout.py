@@ -47,6 +47,12 @@ class LayoutDecision(unittest.TestCase):
             return self.choose(None, reference, direct_weight=name)
 
         self.assertTrue(direct().square_reference)
+        self.assertEqual(direct().prefix_base, 4096)
+        self.assertEqual(direct(reference=False).prefix_base, 0)
+        self.assertIsNone(direct(omni.MODEL).prefix_base)
+        self.assertIsNone(direct("unknown.gguf").prefix_base)
+        with patch.dict(os.environ, Q21_PREFIX_GEMM="0"):
+            self.assertIsNone(direct().prefix_base)
         self.assertTrue(direct(omni.MODEL).square_reference)
         self.assertFalse(direct("unknown.gguf").square_reference)
         self.assertFalse(direct(q4).square_reference)
@@ -60,6 +66,7 @@ class LayoutDecision(unittest.TestCase):
         for shape in ((1, 64, 48, 86), (1, 64, 86, 48)):
             ref.shape = shape
             self.assertTrue(direct().portrait_reference)
+            self.assertEqual(direct().prefix_base, 4128)
             self.assertFalse(direct().square_reference)
             self.assertFalse(direct(reference=False).portrait_reference)
         ref.shape = (1, 64, 64, 64)

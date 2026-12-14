@@ -12,6 +12,15 @@ TEXT = {(4096, 4096), (12288, 4096), (4096, 12288), (1024, 4096)}
 VISION = {(1152, 1152), (3456, 1152), (4304, 1152), (1152, 4304)}
 
 
+def _plan(n, k):
+    # Two text projections benefit from reusing weights across 16 rows.
+    # Otherwise share eight rows of activations across 384 output columns.
+    rows, groups = (16, 2) if (n, k) in {(4096, 12288), (1024, 4096)} else (8, 3)
+    width = 128 * groups
+    # pack() zero-fills the final group. multiply() guards the final store.
+    return rows, groups, ((n + width - 1) // width) * groups
+
+
 def supports(x, w):
     return (
         len(w) == 2
@@ -41,8 +50,8 @@ class EncoderProgram:
             load = _bind(self.hip, "hipModuleLoadData", P_PTR, PTR)
             _check(load(ct.byref(self.module), code), "hipModuleLoadData")
             lookup = _bind(self.hip, "hipModuleGetFunction", P_PTR, PTR, CSTR)
-            self.pack, self.narrow, self.wide = PTR(), PTR(), PTR()
-            for ptr, name in ((self.pack, b"pack"), (self.narrow, b"narrow"), (self.wide, b"wide")):
+            self.pack, self.pair, self.triple = PTR(), PTR(), PTR()
+            for ptr, name in ((self.pack, b"pack"), (self.pair, b"pair"), (self.triple, b"triple")):
                 _check(lookup(ct.byref(ptr), self.module, name), "hipModuleGetFunction")
             self.launch = _bind(self.hip, "hipModuleLaunchKernel", PTR, *([UINT] * 7), PTR, P_PTR, P_PTR)
 
@@ -50,15 +59,11 @@ class EncoderProgram:
         m = x.shape[-2]
         n, k = w.shape
         with torch.cuda.device(self.device):
-            blocks = (n + 127) // 128
+            rows, groups, blocks = _plan(n, k)
             packed = x.new_empty((blocks, k, 128))
             out = x.new_empty((*x.shape[:-1], n))
             self._run(self.pack, (k + 31) // 32, blocks * 4, 256, w, packed, n, k)
-            # Both variants cover groups of 8 rows at offsets of 256.
-            if k == 12288 or n == 4304:
-                kernel, rows, groups = self.wide, 16, 2
-            else:
-                kernel, rows, groups = self.narrow, 24, 1
+            kernel = self.pair if groups == 2 else self.triple
             grid = ((m + rows * 32 - 1) // (rows * 32)) * 32
             self._run(kernel, grid, blocks // groups, 32, x, packed, out, m, n, k)
             if bias is not None:

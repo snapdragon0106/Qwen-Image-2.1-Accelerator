@@ -67,11 +67,11 @@ class ReloadTests(unittest.TestCase):
         self.calls += 1
         return [[torch.ones(1, 1, 4096), {"pooled_output": None, "image_slots": [1]}]]
 
-    def run_one(self, clip, token=7):
+    def run_one(self, clip, token=7, *, overlap=False):
         tf = clip.cond_stage_model.qwen3vl_8b.transformer
         embed = {"type": "image", "data": self.images, "original_type": "image"}
         tokens = {"qwen3vl_8b": [[(embed, 1.0), (token, 1.0)]], "keep_vision": False}
-        with rc.share_results(clip, self.owner, {"image_1": self.images}, 1024):
+        with rc.share_results(clip, self.owner, {"image_1": self.images}, 1024, overlap=overlap):
             with vision_cache.cached_vision(clip, tokens):
                 x, _ = tf.preprocess_embed(embed, device="cpu")
             cond = negative_cache.encode_negative(clip, tokens, self.encode)
@@ -125,6 +125,93 @@ class ReloadTests(unittest.TestCase):
             self.assertIsNone(rc.current(clip))
         self.assertNotIn(self.owner, rc._slots)
 
+    def test_replay_hint_does_not_expose_results_before_verifying_weights(self):
+        from threading import Event
+
+        self.run_one(loaded())
+        start, ready = Event(), Event()
+        digest = rc.fingerprint
+
+        def delayed(weights):
+            start.set()
+            if not ready.wait(3):
+                raise RuntimeError("blocked before upload")
+            return digest(weights)
+
+        clip = loaded(2)
+        with patch.object(rc, "fingerprint", side_effect=delayed):
+            with rc.share_results(
+                clip, self.owner, {"image_1": self.images}, 1024, overlap=True
+            ) as hint:
+                try:
+                    self.assertTrue(start.wait(2))
+                    self.assertEqual(hint, frozenset({"vision", "negative"}))
+                    self.assertFalse(ready.is_set())
+                finally:
+                    ready.set()
+                self.assertEqual(rc.current(clip), {})
+        self.assertEqual(self.run_one(clip), (1, 2))
+
+    def test_delayed_digest_failure_is_a_miss_even_with_a_warm_local_cache(self):
+        clip = loaded()
+        self.run_one(clip)
+        original = rc._slots[self.owner]
+        image = {"image_1": self.images}
+        with patch.object(rc, "fingerprint", side_effect=OSError("unavailable")):
+            with rc.share_results(clip, self.owner, image, 1024, overlap=True) as hint:
+                self.assertIn("vision", hint)
+                self.assertEqual(rc.current(clip), {})
+                rc.current(clip)["vision"] = object()
+        self.assertIs(rc._slots[self.owner], original)
+
+    def test_parallel_replay_checks_negative_tokens_weights_and_image_contents(self):
+        self.assertEqual(self.run_one(loaded(), overlap=True), (1, 1))
+        self.assertEqual(self.run_one(loaded(), overlap=True), (0, 1))
+        self.assertEqual(self.run_one(loaded(), token=8, overlap=True), (0, 2))
+        clip = loaded()
+        clip.cond_stage_model.qwen3vl_8b.transformer.quant[-1] += 1
+        self.assertEqual(self.run_one(clip, token=8, overlap=True), (1, 3))
+        self.images.view(torch.int32)[0, 0, 0, 0] += 1
+        self.assertEqual(self.run_one(clip, token=8, overlap=True), (2, 4))
+
+    def test_parallel_replay_cannot_publish_partial_results(self):
+        self.run_one(loaded())
+        original = rc._slots[self.owner]
+        for reason in ("revision", "partial", "cancel"):
+            clip = loaded()
+            with self.subTest(reason=reason):
+                try:
+                    with rc.share_results(
+                        clip, self.owner, {"image_1": self.images}, 1024, overlap=True
+                    ):
+                        rc.current(clip).clear()
+                        rc.current(clip)["partial"] = object()
+                        if reason == "cancel":
+                            raise InterruptedError("cancelled")
+                        if reason == "revision":
+                            clip.patcher.patches_uuid = uuid4()
+                        else:
+                            clip.cond_stage_model.model_lowvram = True
+                        self.assertIsNone(rc.current(clip))
+                except InterruptedError:
+                    self.assertEqual(reason, "cancel")
+                self.assertIsNone(rc.current(clip))
+                self.assertIs(rc._slots[self.owner], original)
+                self.assertEqual(set(original[1]), {"negative", "vision"})
+
+    def test_deferred_replay_reuses_only_after_a_successful_digest(self):
+        self.run_one(loaded())
+        clip = loaded()
+        with rc.share_results(clip, self.owner, {"image_1": self.images}, 1024, overlap=True) as hint:
+            self.assertIn("negative", hint)
+            self.assertEqual(set(rc.current(clip)), {"vision", "negative"})
+            self.assertIs(rc.current(clip), rc.current(clip))
+        with rc.share_results(
+            clip, self.owner, {"image_1": self.images + 1}, 1024, overlap=True
+        ) as hint:
+            self.assertFalse(hint)
+            self.assertEqual(rc.current(clip), {})
+
     def test_skip_partial_training_disabled_and_unavailable_hash(self):
         self.run_one(loaded())
         clip = loaded()
@@ -166,3 +253,12 @@ class BudgetTests(unittest.TestCase):
         self.assertFalse(can_restore_full(16 << 30, (4608 << 20) + 1, size))
         self.assertFalse(can_restore_full(16 << 30, None, size))
         self.assertFalse(can_restore_full(16 << 30, 4000 << 20, 9300 << 20))
+
+    def test_verified_vision_replay_has_a_separate_memory_floor(self):
+        size = 8917 << 20
+        for used, ok in ((4861, True), (5120, True), (5121, False)):
+            self.assertEqual(can_restore_full(16 << 30, used << 20, size, replay=True), ok)
+            self.assertFalse(can_restore_full(16 << 30, used << 20, size))
+        self.assertFalse(can_restore_full(16 << 30, 5000 << 20, 9000 << 20, replay=True))
+        with patch.dict(os.environ, Q21_FIT_Q8="0"):
+            self.assertFalse(can_restore_full(16 << 30, 5000 << 20, size, replay=True))

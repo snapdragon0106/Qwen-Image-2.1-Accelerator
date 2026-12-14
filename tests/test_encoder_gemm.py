@@ -10,6 +10,34 @@ from extensions.qwen21.reference import ReferenceOps
 
 
 class EncoderTests(unittest.TestCase):
+    def test_packed_grid_covers_every_column_without_partial_workgroups(self):
+        for n, k in gemm.TEXT | gemm.VISION:
+            with self.subTest(n=n, k=k):
+                rows, groups, blocks = gemm._plan(n, k)
+                if (n, k) in {(4096, 12288), (1024, 4096)}:
+                    self.assertEqual((rows, groups), (16, 2))
+                else:
+                    self.assertEqual((rows, groups), (8, 3))
+                self.assertEqual(blocks % groups, 0)
+                self.assertLess((blocks - groups) * 128, n)
+                self.assertGreaterEqual(blocks * 128, n)
+
+    def test_padded_groups_keep_native_row_order_even_for_tails(self):
+        for m in (1024, 1053, 1172, 1558, 4096, 4128):
+            for n, k in gemm.TEXT | gemm.VISION:
+                rows, _, _ = gemm._plan(n, k)
+                count = ((m + 32 * rows - 1) // (32 * rows)) * 32
+                lines = []
+                for block in range(count):
+                    start = (block % 32) * 8 + (block // 32) * rows * 32
+                    for i in range(rows):
+                        line = start + i % 8 + (i // 8) * 256
+                        if line < m:
+                            lines.append(line)
+                            period = 16 if k == 1152 else 32
+                            self.assertEqual(block % period, (line // 8) % period)
+                self.assertEqual(sorted(lines), list(range(m)))
+
     def test_bounds_and_input_types(self):
         self.assertTrue(gemm.supports((1, 1024, 4096), (12288, 4096)))
         self.assertTrue(gemm.supports((1, 1061, 4096), (1024, 4096)))
@@ -50,6 +78,14 @@ class EncoderDeviceTests(unittest.TestCase):
     @torch.inference_mode()
     def test_text_vision_and_tails(self):
         for m, n, k in (
+            (1024, 4096, 4096),
+            (1172, 4096, 4096),
+            (1172, 12288, 4096),
+            (1172, 4096, 12288),
+            (1172, 1024, 4096),
+            (1111, 12288, 4096),
+            (1558, 1024, 4096),
+            (1558, 12288, 4096),
             (1041, 4096, 4096),
             (1046, 12288, 4096),
             (1061, 1024, 4096),

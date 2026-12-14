@@ -84,6 +84,7 @@ class Layouts:
         self.text_wave = False
         self.square_reference = False
         self.portrait_reference = False
+        self.prefix_base = None
         self.tiled = False
         self.wave_gemm = os.getenv("Q21_WAVE_GEMM", "1") == "1"
         self.wave_attention = os.getenv("Q21_WAVE_ATTN", "1") == "1"
@@ -179,7 +180,6 @@ class Layouts:
         if (
             x.ndim != 3
             or x.shape[0] != 1
-            or x.shape[1] not in (2304, 4096, 4128)
             or x.dtype != torch.bfloat16
             or not x.is_cuda
             or not x.is_contiguous()
@@ -187,15 +187,23 @@ class Layouts:
         ):
             return original(x)
 
+        # With a prefix cache ComfyUI evaluates text and reference tokens
+        # separately on step one. Only try the tiled Q8 path on those rows.
+        rows = x.shape[1]
+        regular = rows in (2304, 4096, 4128)
+        prefix = self.prefix_base is not None and 0 < rows - self.prefix_base <= 512
+        if not regular and not prefix:
+            return original(x)
+
         def previous():
-            if shape not in MATRICES:
+            if not regular or shape not in MATRICES:
                 return original(x)
             key = ("GEMM", x.shape[1], *shape)
             return self.checked_call(
                 key, partial(self.transposed, layer, original, x), partial(original, x)
             )
 
-        if self.wave is not None and self.wave_gemm and x.shape[1] == self.image_tokens:
+        if self.wave is not None and self.wave_gemm and (rows == self.image_tokens or prefix):
             from .wave import PROJECTIONS
 
             if (

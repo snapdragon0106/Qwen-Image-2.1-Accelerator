@@ -1,5 +1,25 @@
 # Reproducing a comparison
 
+## Beta 16
+
+**107.00s → 92.61s for a repeat edit on a 16 GB Radeon. Every RGB pixel matched across 10 paired tests.**
+
+We changed the requested coat color from green to burgundy while keeping the photo and negative prompt fixed. Beta 16 saved 14.39 seconds per edit at the median. The sampler still ran all 25 steps.
+
+| UC Q8_0 workload | Pairs | Beta 15 median | Beta 16 median | Time saved |
+|---|---:|---:|---:|---:|
+| Text only, 1024×1024 | 3 | 80.69 s | 78.19 s | 3.1% |
+| Teapot recolor, 1024×1024 | 2 | 105.69 s | 100.02 s | 5.4% |
+| First portrait edit, 768×1376 | 2 | 110.65 s | 103.38 s | 6.6% |
+| Same portrait, new coat color | 2 | 107.00 s | 92.61 s | 13.4% |
+| Same portrait, new negative prompt | 1 | 108.16 s | 96.78 s | 10.5% |
+
+Beta 16 tunes encoder matrix multiplication on gfx1200, attention K/V layout, first-step Q8 processing and VRAM budgeting. To test repeated edits, launch with `Start-QwenImage-Fast.cmd --reuse-reference` and change the prompt while keeping the reference fixed.
+
+Windows, RX 9060 XT 16 GB, PyTorch 2.9.1+rocm7.2.1, Euler/simple, CFG 4, denoise 1, seed 20261017. We compared decoded RGB pixels for matching workflows. Small samples, especially the single negative-prompt pair, limit how well these numbers predict other runs. Text-only timings varied.
+
+[Trial data](beta16-trials.json)
+
 ## Beta 15
 
 One fresh server per run, 1024×1024, seed 20261017, 1.5 GiB VRAM reserve, RX 9060 XT 16 GB. We generated a red teapot or edited it to blue. Times cover job execution through saving. The graphs matched within each pair, with no cached nodes. All decoded RGB pixels matched.

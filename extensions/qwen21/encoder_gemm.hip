@@ -64,9 +64,9 @@ __device__ inline void multiply(const float* __restrict__ x, const vec* __restri
     }
 }
 
-extern "C" __global__ void narrow(const float* x, const vec* w, vec* y, unsigned m, unsigned n, unsigned k) {
-    multiply<24,1>(x,w,y,m,n,k);
+extern "C" __global__ void triple(const float* x, const vec* w, vec* y, unsigned m, unsigned n, unsigned k) {
+    multiply<8,3>(x,w,y,m,n,k);
 }
-extern "C" __global__ void wide(const float* x, const vec* w, vec* y, unsigned m, unsigned n, unsigned k) {
+extern "C" __global__ void pair(const float* x, const vec* w, vec* y, unsigned m, unsigned n, unsigned k) {
     multiply<16,2>(x,w,y,m,n,k);
 }

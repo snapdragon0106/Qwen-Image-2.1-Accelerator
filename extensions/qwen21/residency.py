@@ -69,7 +69,7 @@ def encoder_limit(total, external):
     return max(4 * GIB, min(7 * GIB, remaining - scratch))
 
 
-def guided_encoder_limit(patcher, *, reuse=False, turbo=False):
+def guided_encoder_limit(patcher, *, reuse=False, turbo=False, replay=False):
     if os.getenv("Q21_ENCODER_BUDGET") == "0" or os.getenv("Q21_RESIDENT_GIB") == "0":
         return None
     try:
@@ -81,22 +81,25 @@ def guided_encoder_limit(patcher, *, reuse=False, turbo=False):
         external = omni.with_adapter(external_usage(patcher), turbo)
         if reuse:
             LOG.info("[Q21] Encoder including unused head: %.1f MiB", patcher.model_size() / 2**20)
-        if reuse and can_restore_full(total, external, patcher.model_size()):
-            LOG.info("[Q21] Retaining native encoder budget for verified reference reuse")
+        if reuse and can_restore_full(total, external, patcher.model_size(), replay=replay):
+            LOG.info("[Q21] Retaining native encoder budget for a reference reuse candidate")
             return None
         return encoder_limit(total, external)
     except (ImportError, AttributeError, TypeError, RuntimeError, ValueError):
         return None
 
 
-def can_restore_full(total, external, size):
-    # Exclude the unused LM head. Leave at least 3 GiB + 384 MiB for temporaries,
-    # and never raise ComfyUI's own allocation limit.
+def can_restore_full(total, external, size, *, replay=False):
+    # A vision hit avoids the vision tower's intermediate buffers. The hint can
+    # precede weight verification, so leave headroom for a cold fallback too.
+    # After omitting the 594 MiB language head, 11 GiB leaves over 2.8 GiB free.
+    # Never raise ComfyUI's own allocation limit or relax any cache identity check.
+    floor = 11264 if replay and os.getenv("Q21_FIT_Q8", "1") == "1" else 11776
     return (
         15 * GIB <= total <= 17 * GIB
         and external is not None
         and 8900 * 2**20 <= size <= 8920 * 2**20
-        and total - external >= 11776 * 2**20
+        and total - external >= floor * 2**20
     )
 
 
@@ -219,7 +222,7 @@ def prefix_bytes(base, args):
 
 
 @contextmanager
-def sampling_budget(model, limit, args):
+def sampling_budget(model, limit, args, *, direct_uc=False):
     """Use ComfyUI's own host cache and staging buffers only on a verified guided path."""
     key = "qwen_image21_cache"
     settings = getattr(model, "model_options", None)
@@ -258,10 +261,16 @@ def sampling_budget(model, limit, args):
         return
 
     # The guided limit reserves 6 GiB for activations and both K/V slots.
-    # With both slots in RAM, retain at least 4 GiB for scratch and staging.
+    # With both slots in RAM, normally retain 4 GiB for scratch and staging.
     # A 7.5 GiB ceiling can fit the whole Q8_0 denoiser on an idle 16 GiB card.
     ceiling_mib = 7680 if os.getenv("Q21_HOST_WEIGHTS", "1") == "1" else 4608
     budget = min(limit + 2 * GIB, ceiling_mib * 2**20)
+    # Avoid a cliff where a few MiB of desktop memory evict the final Q8
+    # weights and disable all local prefix layers. Keep at least 3712 MiB
+    # for scratch. The actual post-load counter still bounds the K/V window.
+    if direct_uc and 6984 << 20 <= budget < 7368 << 20 and os.getenv("Q21_FIT_Q8", "1") == "1":
+        LOG.info("[Q21] Completing UC Q8 residency from %.1f MiB", budget / 2**20)
+        budget = 7368 << 20
     policy = {"device": "cpu", "dtype": "default"}
     options[key] = policy
     try:

@@ -16,8 +16,9 @@ ENCODE = "TextEncodeQwenImage21"
 DIRECT_CFG = ContextVar("qwen21_direct_cfg", default=None)
 HAS_REFERENCE = ContextVar("qwen21_has_reference", default=True)
 MODEL_WEIGHT = ContextVar("qwen21_model_weight", default=None)
+UC_Q8 = "qwen-image-2.1-UC-Q8_0.gguf"
 DIRECT_QUANTS = {
-    "qwen-image-2.1-UC-Q8_0.gguf": "Q8_0",
+    UC_Q8: "Q8_0",
     "qwen-image-2.1-UC-Q4_K_M.gguf": "Q4_K",
     omni.MODEL: "Q8_0",
 }
@@ -404,6 +405,8 @@ def sampler_layouts(profiled, route, reference, model, diffusion, args, *, direc
     )
     layouts.portrait_reference = reference and rows == 4128
     if rows and (layouts.text_wave or layouts.square_reference or layouts.portrait_reference):
+        if direct_weight == UC_Q8 and os.getenv("Q21_PREFIX_GEMM", "1") == "1":
+            layouts.prefix_base = rows if reference else 0
         LOG.info("[Q21] Direct %s: checked layouts, %d image tokens", direct_weight, rows)
     elif layouts.square_reference or route == "turbo":
         LOG.info("[Q21] Omni %s: checked layouts, square reference=%s", route, layouts.square_reference)
@@ -456,7 +459,9 @@ def install():
         if read_ahead and not overlap:
             prefetch.request(diffusion)
         with (
-            sampling_budget(model, limit, host_args) as budget,
+            sampling_budget(
+                model, limit, host_args, direct_uc=checked_blocks and MODEL_WEIGHT.get() == UC_Q8
+            ) as budget,
             prefetch.upload_hint(diffusion, overlap and (budget != limit or turbo_upload)),
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
@@ -532,7 +537,7 @@ def install():
             def execute(cls, clip, prompt, negative_prompt, vae=None, resolution=1024, images=None):
                 from .layout import supported
                 from .residency import guided_encoder_limit, limit_weights
-                from .reload_cache import current, share_results
+                from .reload_cache import share_results
                 from .prefetch import warm_weight
 
                 cfg = DIRECT_CFG.get()
@@ -545,7 +550,14 @@ def install():
                     )
                     with (
                         stage_models(mm, clip, has_images=bool(images)) as active,
-                        share_results(clip, vae if active else None, images, resolution),
+                        share_results(
+                            clip,
+                            vae if active else None,
+                            images,
+                            resolution,
+                            overlap=MODEL_WEIGHT.get() == UC_Q8
+                            and os.getenv("Q21_PARALLEL_REPLAY", "1") == "1",
+                        ) as cached,
                         warm_weight(MODEL_WEIGHT.get() if active and not images else None),
                     ):
                         before_encode = None
@@ -557,7 +569,12 @@ def install():
                             vae = reference_vae(vae, images)
                         turbo = omni.ACTIVE.get() == "turbo"
                         budget = (
-                            guided_encoder_limit(clip.patcher, reuse=bool(current(clip)), turbo=turbo)
+                            guided_encoder_limit(
+                                clip.patcher,
+                                reuse=bool(cached),
+                                turbo=turbo,
+                                replay=MODEL_WEIGHT.get() == UC_Q8 and "vision" in cached,
+                            )
                             if active and images and (cfg != 1 or turbo)
                             else None
                         )
@@ -582,4 +599,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 15 preview", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 16 preview", os.environ.get("Q21_BACKEND", "auto"))
