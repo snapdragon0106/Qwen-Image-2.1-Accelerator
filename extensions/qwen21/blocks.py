@@ -11,9 +11,10 @@ import torch.nn.functional as F
 
 from .hip import CSTR, P_PTR, PTR, UINT, _bind, _check, _compile, _library
 from .prefix import verified_module
+from . import fused
 
 LOG = logging.getLogger("qwen21")
-GATE_SHAPES = ((1, 4096, 12288), (1, 4128, 12288))
+GATE_SHAPES = ((1, 2304, 12288), (1, 4096, 12288), (1, 4128, 12288))
 
 
 class _Program:
@@ -27,8 +28,12 @@ class _Program:
             load = _bind(self.hip, "hipModuleLoadData", P_PTR, PTR)
             _check(load(ct.byref(self.module), code), "hipModuleLoadData")
             lookup = _bind(self.hip, "hipModuleGetFunction", P_PTR, PTR, CSTR)
-            self.combine, self.product = PTR(), PTR()
-            for ptr, name in ((self.combine, b"join_tokens"), (self.product, b"silu_product")):
+            self.combine, self.product, self.norm = PTR(), PTR(), PTR()
+            for ptr, name in (
+                (self.combine, b"join_tokens"),
+                (self.product, b"silu_product"),
+                (self.norm, b"norm4096"),
+            ):
                 _check(lookup(ct.byref(ptr), self.module, name), "hipModuleGetFunction")
             self.launch = _bind(
                 self.hip,
@@ -70,13 +75,23 @@ class Kernels:
             and t.data_ptr() % 8 == 0
         )
 
-    def _run(self, kernel, result, *args):
-        # The two supported geometries always cover whole 256-thread groups.
+    def _run(self, kernel, result, *args, elements=1024):
+        # Every supported geometry covers whole 256-thread groups.
         params = [PTR(t.data_ptr()) if isinstance(t, torch.Tensor) else UINT(t) for t in args]
         pointers = (PTR * len(params))(*(ct.addressof(a) for a in params))
         stream = torch.cuda.current_stream(self.device)
         status = self.program.launch(
-            kernel, result.numel() // 1024, 1, 1, 256, 1, 1, 0, stream.cuda_stream, pointers, None
+            kernel,
+            result.numel() // elements,
+            1,
+            1,
+            256,
+            1,
+            1,
+            0,
+            stream.cuda_stream,
+            pointers,
+            None,
         )
         _check(status, "hipModuleLaunchKernel")
         return result
@@ -104,6 +119,65 @@ class Kernels:
             result = torch.empty_like(gate)
             return self._run(self.program.product, result, gate, up, self.table, result)
 
+    def norm(self, x, scale, shift):
+        if not (
+            self._valid(x)
+            and self._valid(scale)
+            and self._valid(shift)
+            and x.ndim == 3
+            and x.shape[0] == 1
+            and 2304 <= x.shape[1] <= 4640
+            and x.shape[2] == 4096
+            and scale.shape == shift.shape == (1, 1, 4096)
+        ):
+            raise ValueError("Unsupported AdaLN input")
+        with torch.cuda.device(self.device):
+            out = torch.empty_like(x)
+            return self._run(self.program.norm, out, x, scale, shift, out, elements=4096)
+
+
+@contextmanager
+def tune_norm(module, net, layouts):
+    """Only replace uniform-scale calls from the verified model's own blocks."""
+    original = getattr(module, "_modulated_norm", None)
+    if (
+        os.getenv("Q21_ROW_NORM", "1") != "1"
+        or layouts.prefix_base is None
+        or getattr(getattr(original, "__code__", None), "co_filename", None) != module.__file__
+        or any(type(block) is not module.QwenImage21TransformerBlock for block in net.transformer_blocks)
+    ):
+        yield
+        return
+    norms = {id(n) for block in net.transformer_blocks for n in (block.img_norm1, block.img_norm2)}
+
+    def run(norm, x, scale, prefix_len, zero):
+        if (
+            id(norm) not in norms
+            or norm.eps != 1.0e-6
+            or module.comfy.model_management.in_training
+            or not torch.is_inference_mode_enabled()
+            or torch.is_autocast_enabled("cuda")
+            or type(x) is not torch.Tensor
+            or x.ndim != 3
+            or not 2304 <= x.shape[1] <= 4640
+            or prefix_len not in (0, x.shape[1])
+            or type(scale) is not tuple
+            or len(scale) != 2
+        ):
+            return original(norm, x, scale, prefix_len, zero)
+        return layouts.checked_call(
+            ("AdaLN", x.shape[1], prefix_len),
+            lambda: layouts.blocks.norm(x, scale[0 if prefix_len else 1], zero),
+            lambda: original(norm, x, scale, prefix_len, zero),
+        )
+
+    module._modulated_norm = run
+    try:
+        yield
+    finally:
+        if module._modulated_norm is run:
+            module._modulated_norm = original
+
 
 def _forward(layouts, module, original, x):
     if not (
@@ -115,7 +189,17 @@ def _forward(layouts, module, original, x):
         and not torch.is_autocast_enabled("cuda")
     ):
         return original(x)
-    return module.out(_product(layouts, module.gate_layer(x), module.proj(x)))
+
+    def native():
+        return _product(layouts, module.gate_layer(x), module.proj(x))
+
+    if fused.eligible(module, layouts, x):
+        product = layouts.checked_call(
+            ("Q8 paired FFN", x.shape[1]), lambda: fused.run(module, layouts, x), native
+        )
+    else:
+        product = native()
+    return module.out(product)
 
 
 def _product(layouts, gate, up):
@@ -164,7 +248,14 @@ def tune_blocks(model, layouts, enabled):
             ):
                 modules = []
             kernels = Kernels(model.load_device)
-    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+    except (
+        AttributeError,
+        ImportError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ) as exc:
         LOG.warning("[Q21] Using native block operations: %s", exc)
         kernels = None
     if kernels is None:
@@ -172,7 +263,12 @@ def tune_blocks(model, layouts, enabled):
     else:
         from .wave import load_wave
 
-        with attach(layouts, modules, kernels):
+        with (
+            attach(layouts, modules, kernels),
+            tune_norm(q, net, layouts),
+            fused.tune_rope(q, net, layouts),
+            fused.tune_projections(q, net, layouts),
+        ):
             layouts.wave = load_wave(model.load_device)
             try:
                 yield

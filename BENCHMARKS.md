@@ -1,5 +1,37 @@
 # Reproducing a comparison
 
+## Beta 17
+
+**Every repeat portrait edit finished in under 90 seconds** (79.58–82.08 s). The 21 paired runs covered 22,102,016 pixels with zero RGB differences. All 25 steps ran in each comparison.
+
+![Generation times with and without the accelerator](beta17-en.svg)
+
+The upper chart uses the same 0–1,100 s scale throughout. Stock and Beta 9 come from the Beta 9 study, Beta 15 from the Beta 16 study, and Beta 16 and 17 from this study. Prompts, references, free VRAM and background activity varied between studies. The lower chart shows only within-study comparisons. This is why Beta 16 has two sets of first-run times. A direct stock-to-17 speedup cannot be inferred from these studies.
+
+| UC Q8_0 workload | Pairs | Beta 16 median | Beta 17 median | Time saved |
+|---|---:|---:|---:|---:|
+| First text prompt, 1024×1024 | 3 | 77.47 s | 69.56 s | 10.2% |
+| Changed text prompt | 6 | 76.27 s | 61.69 s | 19.1% |
+| First portrait edit, 768×1376 | 3 | 103.81 s | 96.91 s | 6.7% |
+| Changed portrait instruction | 6 | 93.20 s | 80.44 s | 13.7% |
+| First short portrait prompt | 1 | 103.96 s | 95.30 s | 8.3% |
+| First square edit, 1024×1024 | 1 | 101.10 s | 90.81 s | 10.2% |
+| Changed square edit | 1 | 90.41 s | 78.42 s | 13.3% |
+
+[Trial data](beta17-trials.json) · Windows, RX 9060 XT 16 GB, PyTorch 2.9.1+rocm7.2.1, Euler/simple, CFG 4, denoise 1, seed 20261017. Run each version separately with `--reuse-reference`. Start a fresh server for each first run, then change the instruction while retaining the same photo. We measured ComfyUI execution through saving, excluding startup and queue time. Cached nodes matched within pairs. Other app GPU samples stayed below 0.45% excluding OS compositing and system processes. The original photos are private.
+
+Beta 17 combines Q8 projections, tunes attention and reuses verified portions of the reference encoder and initial negative prediction. Gains depend on the device and available memory.
+
+### Keep the face unchanged during a clothing edit
+
+For a 941×1672 portrait in the ComfyUI input directory, this example protects the top 778 rows. Adjust the boundary below the chin for your own photo. Use Python with Pillow and load the generated JSON in ComfyUI.
+
+```sh
+python tools/portrait_workflow.py ComfyUI/input/reference.png --keep-top 778 --out shirt-edit.json
+```
+
+The workflow generates a 768×768 lower crop and blends it into the original. The protected 732,098 pixels matched the input. Initial edits took a median 58.75 s and repeat edits 47.70 s (four runs each). This changes the generation area and is excluded from the full-frame chart. A fixed crop can cut off wrists or cross long hair. Use full-frame editing when the head or camera moves.
+
 ## Beta 16
 
 **107.00s → 92.61s for a repeat edit on a 16 GB Radeon. Every RGB pixel matched across 10 paired tests.**

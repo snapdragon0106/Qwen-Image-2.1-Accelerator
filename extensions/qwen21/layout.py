@@ -12,6 +12,22 @@ LOG = logging.getLogger("qwen21")
 MATRICES = {(4096, 4096)}
 
 
+def _same_output(left, right):
+    if isinstance(left, tuple):
+        return (
+            isinstance(right, tuple)
+            and len(left) == len(right)
+            and all(_same_output(a, b) for a, b in zip(left, right))
+        )
+    return (
+        isinstance(right, torch.Tensor)
+        and left.shape == right.shape
+        and left.dtype == right.dtype
+        and left.device == right.device
+        and torch.equal(left.contiguous().view(torch.uint8), right.contiguous().view(torch.uint8))
+    )
+
+
 def supported(device):
     if (
         os.name != "nt"
@@ -30,7 +46,14 @@ def packed_attention(fn, q, k, v, heads, kwargs):
     def split(x):
         return x.view(1, x.shape[1], heads, -1).transpose(1, 2)
 
-    return fn(split(q), split(k).contiguous(), split(v).contiguous(), heads, skip_reshape=True, **kwargs)
+    return fn(
+        split(q),
+        split(k).contiguous(),
+        split(v).contiguous(),
+        heads,
+        skip_reshape=True,
+        **kwargs,
+    )
 
 
 @contextmanager
@@ -38,7 +61,10 @@ def tune_sampler(model, layouts, *, reference, blocks):
     from .blocks import tune_blocks
 
     # Both integrations verify the native function before attention replaces it.
-    with tune_blocks(model, layouts, blocks), tune_attention(model, layouts, reference=reference):
+    with (
+        tune_blocks(model, layouts, blocks),
+        tune_attention(model, layouts, reference=reference),
+    ):
         yield
 
 
@@ -53,7 +79,11 @@ def tune_attention(model, layouts, *, reference=False):
         diffusion = getattr(getattr(model, "model", None), "diffusion_model", None)
         blocks = getattr(diffusion, "transformer_blocks", ())
         if any(
-            getattr(getattr(getattr(b, "attn", None), "comfy_attention", None), "function", None)
+            getattr(
+                getattr(getattr(b, "attn", None), "comfy_attention", None),
+                "function",
+                None,
+            )
             is not None
             for b in blocks
         ):
@@ -83,8 +113,10 @@ class Layouts:
         self.wave = None
         self.text_wave = False
         self.square_reference = False
+        self.region = False
         self.portrait_reference = False
         self.prefix_base = None
+        self.projections = None
         self.tiled = False
         self.wave_gemm = os.getenv("Q21_WAVE_GEMM", "1") == "1"
         self.wave_attention = os.getenv("Q21_WAVE_ATTN", "1") == "1"
@@ -93,6 +125,8 @@ class Layouts:
 
     @property
     def image_tokens(self):
+        if self.region:
+            return 2304
         return 4096 if self.text_wave or self.square_reference else 4128
 
     def checked_call(self, key, fast, base):
@@ -109,9 +143,7 @@ class Layouts:
                 return y
             try:
                 reference = base()
-                if torch.equal(
-                    y.contiguous().view(torch.uint8), reference.contiguous().view(torch.uint8)
-                ):
+                if _same_output(y, reference):
                     self.checked.add(key)
                     LOG.info("[Q21] Verified layout %s", key)
                     return y
@@ -146,7 +178,9 @@ class Layouts:
 
         def previous():
             return self.checked_call(
-                ("KV", k.shape[1]), partial(packed_attention, fn, q, k, v, heads, kwargs), base
+                ("KV", k.shape[1]),
+                partial(packed_attention, fn, q, k, v, heads, kwargs),
+                base,
             )
 
         if (
@@ -157,7 +191,9 @@ class Layouts:
             and kwargs.get("scale") is None
         ):
             return self.checked_call(
-                ("text WMMA", k.shape[1]), partial(self.wave.text_attention, q, k, v), previous
+                ("text WMMA", k.shape[1]),
+                partial(self.wave.text_attention, q, k, v),
+                previous,
             )
         return previous()
 
@@ -176,6 +212,11 @@ class Layouts:
             self.applied = False
 
     def linear(self, layer, original, x):
+        if self.projections is not None:
+            return self.projections(layer, original, x)
+        return self.separate(layer, original, x)
+
+    def separate(self, layer, original, x):
         shape = tuple(layer.weight.shape)
         if (
             x.ndim != 3

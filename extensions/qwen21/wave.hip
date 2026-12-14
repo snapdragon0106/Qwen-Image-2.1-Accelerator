@@ -81,8 +81,12 @@ __device__ inline float raw_exp(float x) {
     return result;
 }
 __device__ inline float paired(float v) {
-    int bits = __builtin_bit_cast(int, v);
-    return __builtin_bit_cast(float, __builtin_amdgcn_permlanex16(bits,bits,0x76543210,0xfedcba98,0,0));
+    // Both halves of the wave participate, even in the masked tail. Keep
+    // the identity selectors in scalar registers, without a tied destination.
+    int dst, bits = __builtin_bit_cast(int, v);
+    asm("v_permlanex16_b32 %0, %1, %2, %3" : "=v"(dst)
+        : "v"(bits), "s"(0x76543210), "s"(0xfedcba98));
+    return __builtin_bit_cast(float, dst);
 }
 __device__ inline f8 dot(i8 a, i8 b, f8 c) {
     return __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a,b,c);
@@ -93,12 +97,17 @@ void update(const i8 (&query)[8], const short* __restrict__ k,
                               const short* __restrict__ v, unsigned remain, unsigned col, unsigned first,
                               float &best, float &denom, f8 (&acc)[8]) {
     constexpr float scale = 0.12751743082459868f;  // log2(e) / sqrt(128)
+    // Issue all eight loads before the dependent WMMA chain. This is a
+    // compile-time scheduling barrier, not a workgroup synchronisation.
+    i8 keys[8];
+    #pragma unroll
+    for (unsigned d=0; d<8; ++d)
+        keys[d] = *reinterpret_cast<const i8*>(k+d*256+first*16+col*8);
+    __builtin_amdgcn_sched_barrier(0);
     f8 scores = {};
     #pragma unroll
     for (unsigned d=0; d<8; ++d) {
-        unsigned kidx = d*256+first*16+col*8;
-        i8 keys = *reinterpret_cast<const i8*>(k+kidx);
-        scores = dot(keys,query[d],scores);
+        scores = dot(keys[d],query[d],scores);
     }
     float mx = best;
     #pragma unroll
@@ -106,9 +115,10 @@ void update(const i8 (&query)[8], const short* __restrict__ k,
         scores[j] = (!Tail || first+j < remain) ? scores[j] * scale : -__builtin_inff();
         mx = __builtin_fmaxf(mx, scores[j]);
     }
-    float next = __builtin_fmaxf(mx,paired(mx));
-    // A wave may skip the identity rescale only if every running maximum is unchanged.
-    const bool changed = !Vector || __builtin_amdgcn_ballot_w32(best != next) != 0;
+    // Each half starts with the previous shared maximum. A wave-wide vote
+    // before the exchange avoids it only when neither half found a new max.
+    const bool changed = !Vector || __builtin_amdgcn_ballot_w32(mx != best) != 0;
+    float next = changed ? __builtin_fmaxf(mx,paired(mx)) : best;
     float correction = changed ? raw_exp(best-next) : 1.0f;
     best=next;
     f8 p;
@@ -155,14 +165,6 @@ void attend_impl(const short* __restrict__ q, const short* __restrict__ k,
     for (unsigned d=0; d<8; ++d) query[d] = *reinterpret_cast<const i8*>(q + qoff + d*16);
     float best = -__builtin_inff(), denom = 0;
     unsigned start=0;
-    {
-        #pragma unroll 1
-        for (;start+32<=n;start+=32) {
-            unsigned pos=kvbase+start*128;
-            update<false,Vector>(query,k+pos,v+pos,n-start,col,first,best,denom,acc);
-            update<false,Vector>(query,k+pos+2048,v+pos+2048,n-start-16,col,first,best,denom,acc);
-        }
-    }
     #pragma unroll 1
     for (;start+16<=n;start+=16) {
         unsigned pos=kvbase+start*128;

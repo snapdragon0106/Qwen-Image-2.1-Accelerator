@@ -237,6 +237,49 @@ class WaveDeviceTests(unittest.TestCase):
         cls.beta8 = Wave(cls.device, vector=False)
 
     @torch.inference_mode()
+    def test_square_region_attention_preserves_every_bit(self):
+        def rand(n):
+            return torch.randn((1, n, 32, 128), dtype=torch.bfloat16, device=self.device)
+
+        q, k, v = [rand(2304) for _ in range(3)]
+        for n in (2304, 2319, 2340, 2816):
+            pk, pv = rand(n), rand(n)
+            expected = (
+                F.scaled_dot_product_attention(
+                    q.transpose(1, 2), prefix.joined(pk, k), prefix.joined(pv, v)
+                )
+                .transpose(1, 2)
+                .flatten(2)
+            )
+            actual = self.wave.attention(q, k, v, pk, pv, square_reference=True)
+            self.assertTrue(
+                torch.equal(expected.contiguous().view(torch.int16), actual.view(torch.int16))
+            )
+            with self.assertRaises(ValueError):
+                self.wave.attention(q, k, v, pk, pv)
+
+    @torch.inference_mode()
+    def test_max_vote_detects_an_update_in_either_half_and_the_masked_tail(self):
+        # Equal logits establish a long run of unchanged maxima. Then let
+        # just one half, and finally the last unmasked key, set a new high.
+        q = torch.zeros((1, 4128, 32, 128), dtype=torch.bfloat16, device=self.device)
+        q[..., 0] = 1
+        pk = torch.zeros((1, 4143, 32, 128), dtype=q.dtype, device=q.device)
+        k = torch.zeros_like(q)
+        v = torch.randn_like(q)
+        pv = torch.randn_like(pk)
+        pk[:, 1600, ::2, 0] = 24
+        pk[:, 1608, 1::2, 0] = 36
+        k[:, -1, :, 0] = 48
+        actual = self.wave.attention(q, k, v, pk, pv)
+        expected = (
+            F.scaled_dot_product_attention(q.transpose(1, 2), prefix.joined(pk, k), prefix.joined(pv, v))
+            .transpose(1, 2)
+            .flatten(2)
+        )
+        self.assertTrue(torch.equal(actual.view(torch.int16), expected.contiguous().view(torch.int16)))
+
+    @torch.inference_mode()
     def test_padded_and_aligned_attention_match_all_bits(self):
         def rand(n):
             return torch.randn((1, n, 32, 128), dtype=torch.bfloat16, device=self.device)

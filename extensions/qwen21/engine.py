@@ -34,6 +34,16 @@ ALLOWED = {
     "SaveImageAdvanced",
     "PreviewImage",
 }
+REGION_NODES = {
+    "ImageScale",
+    "ImageCrop",
+    "SolidMask",
+    "FeatherMask",
+    "ImageCompositeMasked",
+    "ImagePadForOutpaint",
+    "EmptyImage",
+}
+PIXEL_GRAPH = ALLOWED | REGION_NODES
 KINDS = {"Q4_K", "Q6_K", "Q8_0", "BF16"}
 DECODERS = {}
 
@@ -121,7 +131,7 @@ def execution_graph(graph, outputs):
 
 def direct_cfg(graph):
     """Return the literal guidance value for a verified direct path, otherwise None."""
-    if not all(n.get("class_type") in ALLOWED for n in graph.values()):
+    if not all(n.get("class_type") in PIXEL_GRAPH for n in graph.values()):
         return None
     encoders = [k for k, n in graph.items() if n["class_type"] == ENCODE]
     samplers = [k for k, n in graph.items() if n["class_type"] == "KSampler"]
@@ -157,6 +167,27 @@ def direct_cfg(graph):
     model_name = graph[inputs["model"][0]]["inputs"].get("unet_name")
     if not isinstance(model_name, str) or "qwen-image-2.1" not in model_name.lower():
         return None
+    if any(n["class_type"] in REGION_NODES for n in graph.values()):
+        # These built-in nodes operate only on pixels. Keep the direct sampler
+        # topology and reject unknown crop paths or a different model.
+        if model_name != UC_Q8 or os.getenv("Q21_REGION", "1") != "1":
+            return None
+        ref = graph[enc]["inputs"].get("images.image_1")
+        # For a wider field of view only the IMAGE port of the stock padding
+        # node is supported. An empty canvas is a compositing destination.
+        types = [n["class_type"] for n in graph.values()]
+        chain = ["ImageCrop", "ImageScale", "LoadImage"]
+        if types.count("ImagePadForOutpaint") == 1:
+            chain.insert(1, "ImagePadForOutpaint")
+        elif "ImagePadForOutpaint" in types or "EmptyImage" in types:
+            return None
+        for kind in chain:
+            if not isinstance(ref, list) or len(ref) != 2 or type(ref[0]) is not str or ref[1] != 0:
+                return None
+            node = graph.get(ref[0], {})
+            if node.get("class_type") != kind:
+                return None
+            ref = node["inputs"].get("image")
     for key, node in graph.items():
         for name, link in node["inputs"].items():
             if link == [enc, 1] and (key, name) != (sampler, "negative"):
@@ -167,12 +198,13 @@ def direct_cfg(graph):
 class ConditioningClip:
     """The stock Qwen node calls CLIP for the positive first, then negative."""
 
-    def __init__(self, clip, before_encode=None, reference=False, *, positive_only):
+    def __init__(self, clip, before_encode=None, reference=False, *, positive_only, text_cache=False):
         self.clip = clip
         self.positive_only = positive_only
         self.positive = None
         self.before_encode = before_encode
         self.reference = reference
+        self.text_cache = text_cache
 
     def tokenize(self, text, **kwargs):
         if not self.positive_only or self.positive is None:
@@ -191,10 +223,28 @@ class ConditioningClip:
             from .reference import reference_ops
 
             def encode():
-                with reference_ops(self.clip, tokens):
-                    return self.clip.encode_from_tokens_scheduled(tokens)
+                with reference_ops(self.clip, tokens) as ops:
+                    invoke = partial(self.clip.encode_from_tokens_scheduled, tokens)
+                    if first and MODEL_WEIGHT.get() == UC_Q8 and ops is not None:
+                        from .causal import encode_positive
+
+                        return encode_positive(self.clip, ops, invoke)
+                    return invoke()
 
             result = encode() if first else encode_negative(self.clip, tokens, encode)
+        elif self.text_cache:
+            from .negative_cache import encode_negative
+            from .reference import prompt_ops
+
+            def encode_text():
+                with prompt_ops():
+                    return self.clip.encode_from_tokens_scheduled(tokens)
+
+            result = (
+                encode_negative(self.clip, tokens, encode_text, text=True)
+                if not first
+                else encode_text()
+            )
         else:
             result = self.clip.encode_from_tokens_scheduled(tokens)
         if first:
@@ -362,7 +412,10 @@ def direct_rows(name, diffusion, args, reference):
         if kind is None or tuple(args[3:5]) != ("euler", "simple"):
             return None
         shape = args[7]["samples"].shape
-        if shape not in ((1, 64, 64, 64), (1, 64, 86, 48), (1, 64, 48, 86)):
+        if shape == (1, 64, 48, 48):
+            if not reference or name != UC_Q8 or os.getenv("Q21_REGION", "1") != "1":
+                return None
+        elif shape not in ((1, 64, 64, 64), (1, 64, 86, 48), (1, 64, 48, 86)):
             return None
         if reference:
             for branch in args[5:7]:
@@ -394,16 +447,17 @@ def sampler_layouts(profiled, route, reference, model, diffusion, args, *, direc
             return None
     layouts = Layouts()
     rows = direct_rows(direct_weight, diffusion, args, reference) if route is None else None
-    if rows == 4096 and os.getenv("Q21_TEXT_WAVE", "1") == "1":
+    if rows in (2304, 4096) and os.getenv("Q21_TEXT_WAVE", "1") == "1":
         square = True
     layouts.text_wave = not reference and square
     layouts.square_reference = (
         reference
         and square
-        and (route in ("standard", "turbo") or rows == 4096)
+        and (route in ("standard", "turbo") or rows in (2304, 4096))
         and os.getenv("Q21_SQUARE_REFERENCE", "1") == "1"
     )
     layouts.portrait_reference = reference and rows == 4128
+    layouts.region = layouts.square_reference and rows == 2304
     if rows and (layouts.text_wave or layouts.square_reference or layouts.portrait_reference):
         if direct_weight == UC_Q8 and os.getenv("Q21_PREFIX_GEMM", "1") == "1":
             layouts.prefix_base = rows if reference else 0
@@ -442,7 +496,7 @@ def install():
         layouts = sampler_layouts(
             profiled, route, reference, model, diffusion, args, direct_weight=MODEL_WEIGHT.get()
         )
-        from . import prefetch
+        from . import prefetch, first_step
 
         read_ahead = profiled and os.getenv("Q21_READ_AHEAD") != "0"
         dispatch = Dispatch(layouts)
@@ -450,8 +504,12 @@ def install():
         limit = model_limit(model, profiled, reference, guided=guided, turbo=turbo)
         host_args = args if profiled and reference and guided else ()
         turbo_upload = turbo and layouts is not None and reference
+        uc = MODEL_WEIGHT.get() == UC_Q8 and layouts is not None
+        text_upload = uc and not reference and os.getenv("Q21_Q8_UPLOAD", "1") == "1"
         overlap = (
-            read_ahead and (bool(host_args) or turbo_upload) and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
+            read_ahead
+            and (bool(host_args) or turbo_upload or text_upload)
+            and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
         )
         checked_blocks = bool(
             layouts and (layouts.text_wave or layouts.square_reference or layouts.portrait_reference)
@@ -462,12 +520,25 @@ def install():
             sampling_budget(
                 model, limit, host_args, direct_uc=checked_blocks and MODEL_WEIGHT.get() == UC_Q8
             ) as budget,
-            prefetch.upload_hint(diffusion, overlap and (budget != limit or turbo_upload)),
+            first_step.reuse(
+                model,
+                layouts,
+                uc
+                and checked_blocks
+                and guided
+                and (
+                    (reference and budget != limit and budget >= (7368 << 20))
+                    or (not reference and layouts.text_wave)
+                ),
+            ),
+            prefetch.upload_hint(
+                diffusion, overlap and (budget != limit or turbo_upload or text_upload), parallel=uc
+            ) as uploading,
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
             tune_sampler(model, layouts, reference=reference, blocks=budget != limit or checked_blocks),
         ):
-            if overlap and budget == limit and not turbo_upload:
+            if overlap and budget == limit and not turbo_upload and not uploading:
                 prefetch.request(diffusion)
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
@@ -513,6 +584,9 @@ def install():
             elif cfg is not None:
                 sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
                 name = graph[sampler["inputs"]["model"][0]]["inputs"].get("unet_name")
+            from . import first_step
+
+            step_owner = first_step.OWNER.set(self if name == UC_Q8 else None)
             weight = MODEL_WEIGHT.set(name)
             route_token = omni.ACTIVE.set(profile)
             start = perf_counter()
@@ -523,6 +597,7 @@ def install():
                 return result
             finally:
                 omni.ACTIVE.reset(route_token)
+                first_step.OWNER.reset(step_owner)
                 MODEL_WEIGHT.reset(weight)
                 HAS_REFERENCE.reset(reference)
                 DIRECT_CFG.reset(token)
@@ -539,6 +614,7 @@ def install():
                 from .residency import guided_encoder_limit, limit_weights
                 from .reload_cache import share_results
                 from .prefetch import warm_weight
+                from .hip import prepare
 
                 cfg = DIRECT_CFG.get()
                 device = getattr(getattr(clip, "patcher", None), "load_device", None)
@@ -550,6 +626,7 @@ def install():
                     )
                     with (
                         stage_models(mm, clip, has_images=bool(images)) as active,
+                        prepare(active and MODEL_WEIGHT.get() == UC_Q8),
                         share_results(
                             clip,
                             vae if active else None,
@@ -574,6 +651,17 @@ def install():
                                 reuse=bool(cached),
                                 turbo=turbo,
                                 replay=MODEL_WEIGHT.get() == UC_Q8 and "vision" in cached,
+                                direct_uc=MODEL_WEIGHT.get() == UC_Q8
+                                and len(images) == 1
+                                and (
+                                    resolution == 1024
+                                    or (
+                                        resolution == 0
+                                        and getattr(next(iter(images.values())), "shape", ())
+                                        == (1, 768, 768, 3)
+                                    )
+                                )
+                                and os.getenv("Q21_RELOAD_CACHE") == "1",
                             )
                             if active and images and (cfg != 1 or turbo)
                             else None
@@ -585,6 +673,9 @@ def install():
                                     before_encode,
                                     reference=bool(active and images),
                                     positive_only=cfg == 1,
+                                    text_cache=bool(
+                                        active and not images and MODEL_WEIGHT.get() == UC_Q8
+                                    ),
                                 ),
                                 prompt,
                                 negative_prompt,
@@ -599,4 +690,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 16 preview", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 17 preview", os.environ.get("Q21_BACKEND", "auto"))

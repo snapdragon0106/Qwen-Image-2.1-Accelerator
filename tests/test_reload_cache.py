@@ -11,7 +11,7 @@ from weakref import ref
 import torch
 
 from extensions.qwen21 import negative_cache, reload_cache as rc, vision_cache
-from extensions.qwen21.residency import can_restore_full
+from extensions.qwen21.residency import can_restore_full, fit_encoder
 
 
 class Holder:
@@ -262,3 +262,16 @@ class BudgetTests(unittest.TestCase):
         self.assertFalse(can_restore_full(16 << 30, 5000 << 20, 9000 << 20, replay=True))
         with patch.dict(os.environ, Q21_FIT_Q8="0"):
             self.assertFalse(can_restore_full(16 << 30, 5000 << 20, size, replay=True))
+
+    def test_compact_encoder_is_limited_to_known_geometry_and_budget(self):
+        size = 8917 << 20
+        for replay, floor in ((False, 10752), (True, 10560)):
+            used = (16384 - floor) << 20
+            self.assertTrue(fit_encoder(16 << 30, used, size, replay))
+            self.assertFalse(fit_encoder(16 << 30, used + 1, size, replay))
+            self.assertFalse(fit_encoder(16 << 30, None, size, replay))
+            self.assertFalse(fit_encoder(16 << 30, used, 8918 << 20, replay))
+            self.assertFalse(fit_encoder(24 << 30, used, size, replay))
+            for switch in ("Q21_FIT_Q8", "Q21_COMPACT_Q8"):
+                with patch.dict(os.environ, {switch: "0"}):
+                    self.assertFalse(fit_encoder(16 << 30, used, size, replay))

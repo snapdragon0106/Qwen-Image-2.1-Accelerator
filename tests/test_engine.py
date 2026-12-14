@@ -28,6 +28,40 @@ def graph():
 
 
 class EngineTest(unittest.TestCase):
+    def test_region_edit_is_scoped_to_direct_uc_q8_and_plain_pixels(self):
+        g = graph()
+        g["t"]["inputs"]["images.image_1"] = ["crop", 0]
+        g["crop"] = {"class_type": "ImageCrop", "inputs": {"image": ["resize", 0]}}
+        g["resize"] = {"class_type": "ImageScale", "inputs": {"image": ["src", 0]}}
+        g["src"] = {"class_type": "LoadImage", "inputs": {}}
+        self.assertIsNone(direct_cfg(g))
+        g["u"]["inputs"]["unet_name"] = "qwen-image-2.1-UC-Q8_0.gguf"
+        g["s"]["inputs"]["cfg"] = 4
+        self.assertEqual(direct_cfg(g), 4)
+        g["crop"]["inputs"]["image"] = ["src", 0]
+        self.assertIsNone(direct_cfg(g))
+        g["crop"]["inputs"]["image"] = ["resize", 1]
+        self.assertIsNone(direct_cfg(g))
+
+    def test_wider_portrait_allows_only_a_single_padded_image_path(self):
+        g = graph()
+        g["u"]["inputs"]["unet_name"] = "qwen-image-2.1-UC-Q8_0.gguf"
+        g["s"]["inputs"]["cfg"] = 4
+        g["t"]["inputs"]["images.image_1"] = ["crop", 0]
+        g["crop"] = {"class_type": "ImageCrop", "inputs": {"image": ["scale", 0]}}
+        g["scale"] = {"class_type": "ImageScale", "inputs": {"image": ["src", 0]}}
+        g["src"] = {"class_type": "LoadImage", "inputs": {}}
+        g["canvas"] = {"class_type": "EmptyImage", "inputs": {}}
+        self.assertIsNone(direct_cfg(g))
+        g["pad"] = {"class_type": "ImagePadForOutpaint", "inputs": {"image": ["scale", 0]}}
+        self.assertIsNone(direct_cfg(g))
+        g["crop"]["inputs"]["image"] = ["pad", 1]
+        self.assertIsNone(direct_cfg(g))
+        g["crop"]["inputs"]["image"] = ["pad", 0]
+        self.assertEqual(direct_cfg(g), 4)
+        g["pad2"] = g["pad"]
+        self.assertIsNone(direct_cfg(g))
+
     def test_release_reference_vae_before_positive_only(self):
         order = []
         clip = SimpleNamespace(encode_from_tokens_scheduled=lambda t: order.append(t) or [t])

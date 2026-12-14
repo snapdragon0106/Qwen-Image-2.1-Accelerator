@@ -1,0 +1,1295 @@
+{
+  "device": "AMD Radeon RX 9060 XT 16 GB",
+  "platform": "Windows",
+  "torch": "2.9.1+rocm7.2.1",
+  "model": "qwen-image-2.1-UC-Q8_0.gguf",
+  "encoder": "qwen3vl_8b_int8_convrot.safetensors",
+  "vae": "qwen_image_2.1_vae_bf16.safetensors",
+  "sampler": "euler",
+  "scheduler": "simple",
+  "steps": 25,
+  "cfg": 4,
+  "denoise": 1,
+  "time": "ComfyUI PromptExecutor wall seconds, including image save. History interval also reported.",
+  "gpu": "Sum of other app engines per Windows counter sample <0.45%. Excludes System, Idle, DWM, CSRSS. Five preflight samples and whole execution, max gap 4 s.",
+  "summary": {
+    "portrait_first": {
+      "pairs": 3,
+      "beta16_median_s": 103.813,
+      "beta17_median_s": 96.908,
+      "seconds_saved": 6.905,
+      "reduction_pct": 6.651,
+      "speedup": 1.0713,
+      "changed_pixels": 0
+    },
+    "portrait_reedit": {
+      "pairs": 6,
+      "beta16_median_s": 93.1985,
+      "beta17_median_s": 80.4425,
+      "seconds_saved": 12.756,
+      "reduction_pct": 13.687,
+      "speedup": 1.1586,
+      "changed_pixels": 0
+    },
+    "short_first": {
+      "pairs": 1,
+      "beta16_median_s": 103.957,
+      "beta17_median_s": 95.3,
+      "seconds_saved": 8.657,
+      "reduction_pct": 8.327,
+      "speedup": 1.0908,
+      "changed_pixels": 0
+    },
+    "square_first": {
+      "pairs": 1,
+      "beta16_median_s": 101.098,
+      "beta17_median_s": 90.813,
+      "seconds_saved": 10.285,
+      "reduction_pct": 10.173,
+      "speedup": 1.1133,
+      "changed_pixels": 0
+    },
+    "square_reedit": {
+      "pairs": 1,
+      "beta16_median_s": 90.409,
+      "beta17_median_s": 78.424,
+      "seconds_saved": 11.985,
+      "reduction_pct": 13.256,
+      "speedup": 1.1528,
+      "changed_pixels": 0
+    },
+    "text_changed": {
+      "pairs": 6,
+      "beta16_median_s": 76.273,
+      "beta17_median_s": 61.6925,
+      "seconds_saved": 14.5805,
+      "reduction_pct": 19.116,
+      "speedup": 1.2363,
+      "changed_pixels": 0
+    },
+    "text_first": {
+      "pairs": 3,
+      "beta16_median_s": 77.466,
+      "beta17_median_s": 69.56,
+      "seconds_saved": 7.906,
+      "reduction_pct": 10.206,
+      "speedup": 1.1137,
+      "changed_pixels": 0
+    }
+  },
+  "trials": [
+    {
+      "group": "text_first",
+      "session": 1,
+      "case": "5",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 77.331,
+        "history": 77.33,
+        "encode": 6.662,
+        "sample": 67.363,
+        "cached": [],
+        "pre": 0.00807,
+        "peak": 0.03759,
+        "samples": 65,
+        "max_gap": 1.309
+      },
+      "after": {
+        "version": 17,
+        "seconds": 69.56,
+        "history": 69.559,
+        "encode": 5.107,
+        "sample": 60.934,
+        "cached": [],
+        "pre": 0.00468,
+        "peak": 0.01247,
+        "samples": 56,
+        "max_gap": 1.773
+      },
+      "saved_s": 7.771,
+      "speedup": 1.11172,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_first",
+      "session": 2,
+      "case": "5",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 77.466,
+        "history": 77.465,
+        "encode": 6.577,
+        "sample": 67.527,
+        "cached": [],
+        "pre": 0.01092,
+        "peak": 0.09008,
+        "samples": 64,
+        "max_gap": 1.327
+      },
+      "after": {
+        "version": 17,
+        "seconds": 74.502,
+        "history": 74.501,
+        "encode": 4.224,
+        "sample": 66.842,
+        "cached": [],
+        "pre": 0.00422,
+        "peak": 0.1559,
+        "samples": 60,
+        "max_gap": 1.668
+      },
+      "saved_s": 2.964,
+      "speedup": 1.03978,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_first",
+      "session": 3,
+      "case": "5",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4639509f5e1362168bc76fcbb4b5499b0a446f4f9829edbe57e259eab480541e",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 80.41,
+        "history": 80.41,
+        "encode": 7.146,
+        "sample": 69.63,
+        "cached": [],
+        "pre": 0.00686,
+        "peak": 0.19857,
+        "samples": 65,
+        "max_gap": 2.878
+      },
+      "after": {
+        "version": 17,
+        "seconds": 66.344,
+        "history": 66.343,
+        "encode": 4.284,
+        "sample": 58.856,
+        "cached": [],
+        "pre": 0.00507,
+        "peak": 0.01285,
+        "samples": 54,
+        "max_gap": 1.43
+      },
+      "saved_s": 14.066,
+      "speedup": 1.21202,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "e6b205ad45f1eb5000a951c136fb0e1fa738a902c2fea624f59301c727941ef3",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 1,
+      "case": "6",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "ac7f70e8a0ccba0d56527aa7ac50b785632b62274aeb8dfaa3db30aee7387bd6",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 70.234,
+        "history": 70.233,
+        "encode": 3.914,
+        "sample": 63.322,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.01098,
+        "peak": 0.02374,
+        "samples": 59,
+        "max_gap": 1.26
+      },
+      "after": {
+        "version": 17,
+        "seconds": 62.46,
+        "history": 61.557,
+        "encode": 2.657,
+        "sample": 55.544,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.0091,
+        "peak": 0.01624,
+        "samples": 49,
+        "max_gap": 1.49
+      },
+      "saved_s": 7.774,
+      "speedup": 1.12446,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "398a2403537092ac61b720734ef2f61d04bd7406bf84147264d0e61db8c7ffb1",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 2,
+      "case": "6",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "ac7f70e8a0ccba0d56527aa7ac50b785632b62274aeb8dfaa3db30aee7387bd6",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 78.515,
+        "history": 77.481,
+        "encode": 9.158,
+        "sample": 65.287,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.00647,
+        "peak": 0.00771,
+        "samples": 62,
+        "max_gap": 1.781
+      },
+      "after": {
+        "version": 17,
+        "seconds": 60.925,
+        "history": 60.14,
+        "encode": 2.187,
+        "sample": 55.17,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.0092,
+        "peak": 0.39613,
+        "samples": 49,
+        "max_gap": 1.369
+      },
+      "saved_s": 17.59,
+      "speedup": 1.28872,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "398a2403537092ac61b720734ef2f61d04bd7406bf84147264d0e61db8c7ffb1",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 3,
+      "case": "6",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "ac7f70e8a0ccba0d56527aa7ac50b785632b62274aeb8dfaa3db30aee7387bd6",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 80.117,
+        "history": 78.762,
+        "encode": 8.407,
+        "sample": 66.755,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.00798,
+        "peak": 0.02786,
+        "samples": 63,
+        "max_gap": 1.752
+      },
+      "after": {
+        "version": 17,
+        "seconds": 60.64,
+        "history": 60.639,
+        "encode": 2.357,
+        "sample": 55.452,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.01013,
+        "peak": 0.02173,
+        "samples": 50,
+        "max_gap": 1.379
+      },
+      "saved_s": 19.477,
+      "speedup": 1.32119,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "398a2403537092ac61b720734ef2f61d04bd7406bf84147264d0e61db8c7ffb1",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 1,
+      "case": "7",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "7fe1d3aa38e0403babcc040fc744bc2bb549b4c03c9119fe0ba4bcbbab60ac3a",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 69.549,
+        "history": 69.549,
+        "encode": 3.889,
+        "sample": 63.235,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.00707,
+        "peak": 0.00765,
+        "samples": 58,
+        "max_gap": 1.255
+      },
+      "after": {
+        "version": 17,
+        "seconds": 60.407,
+        "history": 60.406,
+        "encode": 2.781,
+        "sample": 55.143,
+        "cached": [
+          "1",
+          "2",
+          "3"
+        ],
+        "pre": 0.02173,
+        "peak": 0.01746,
+        "samples": 49,
+        "max_gap": 1.287
+      },
+      "saved_s": 9.142,
+      "speedup": 1.15134,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c71efdea7ece333314ebeff3b3266adab5431e1a0f3a421f8ecae352a8d45812",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 2,
+      "case": "7",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "7fe1d3aa38e0403babcc040fc744bc2bb549b4c03c9119fe0ba4bcbbab60ac3a",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 76.883,
+        "history": 76.881,
+        "encode": 10.709,
+        "sample": 63.364,
+        "cached": [
+          "1",
+          "3"
+        ],
+        "pre": 0.00362,
+        "peak": 0.03144,
+        "samples": 62,
+        "max_gap": 1.357
+      },
+      "after": {
+        "version": 17,
+        "seconds": 64.121,
+        "history": 64.119,
+        "encode": 5.274,
+        "sample": 55.212,
+        "cached": [
+          "1",
+          "3"
+        ],
+        "pre": 0.00446,
+        "peak": 0.01227,
+        "samples": 52,
+        "max_gap": 1.357
+      },
+      "saved_s": 12.762,
+      "speedup": 1.19903,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c71efdea7ece333314ebeff3b3266adab5431e1a0f3a421f8ecae352a8d45812",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "text_changed",
+      "session": 3,
+      "case": "7",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "7fe1d3aa38e0403babcc040fc744bc2bb549b4c03c9119fe0ba4bcbbab60ac3a",
+      "same_input_bytes": null,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 75.663,
+        "history": 75.661,
+        "encode": 9.697,
+        "sample": 63.272,
+        "cached": [
+          "1",
+          "3"
+        ],
+        "pre": 0.01216,
+        "peak": 0.14058,
+        "samples": 62,
+        "max_gap": 1.3
+      },
+      "after": {
+        "version": 17,
+        "seconds": 64.325,
+        "history": 64.324,
+        "encode": 5.418,
+        "sample": 55.309,
+        "cached": [
+          "1",
+          "3"
+        ],
+        "pre": 0.0052,
+        "peak": 0.1585,
+        "samples": 52,
+        "max_gap": 1.331
+      },
+      "saved_s": 11.338,
+      "speedup": 1.17626,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c71efdea7ece333314ebeff3b3266adab5431e1a0f3a421f8ecae352a8d45812",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_first",
+      "session": 1,
+      "case": "a",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "23be55c94b07ddb11869b1f60b2aff040af86ab209f48acc3429b103ebeda97d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 103.602,
+        "history": 103.602,
+        "encode": 17.201,
+        "sample": 82.7,
+        "cached": [],
+        "pre": 0.00583,
+        "peak": 0.42018,
+        "samples": 84,
+        "max_gap": 1.591
+      },
+      "after": {
+        "version": 17,
+        "seconds": 97.014,
+        "history": 97.012,
+        "encode": 19.177,
+        "sample": 74.048,
+        "cached": [],
+        "pre": 0.00489,
+        "peak": 0.17891,
+        "samples": 75,
+        "max_gap": 2.988
+      },
+      "saved_s": 6.588,
+      "speedup": 1.06791,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c7d6c8c8ba905c388a78bddc9884279f9ed328760a51496a496b2bdc02136755",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_first",
+      "session": 2,
+      "case": "a",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "23be55c94b07ddb11869b1f60b2aff040af86ab209f48acc3429b103ebeda97d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 103.813,
+        "history": 103.811,
+        "encode": 17.619,
+        "sample": 83.136,
+        "cached": [],
+        "pre": 0.00524,
+        "peak": 0.0659,
+        "samples": 84,
+        "max_gap": 1.343
+      },
+      "after": {
+        "version": 17,
+        "seconds": 95.792,
+        "history": 95.79,
+        "encode": 17.904,
+        "sample": 74.048,
+        "cached": [],
+        "pre": 0.00645,
+        "peak": 0.02388,
+        "samples": 76,
+        "max_gap": 1.632
+      },
+      "saved_s": 8.021,
+      "speedup": 1.08373,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c7d6c8c8ba905c388a78bddc9884279f9ed328760a51496a496b2bdc02136755",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_first",
+      "session": 3,
+      "case": "a",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "23be55c94b07ddb11869b1f60b2aff040af86ab209f48acc3429b103ebeda97d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 105.475,
+        "history": 105.473,
+        "encode": 18.802,
+        "sample": 82.734,
+        "cached": [],
+        "pre": 0.00965,
+        "peak": 0.10205,
+        "samples": 83,
+        "max_gap": 2.338
+      },
+      "after": {
+        "version": 17,
+        "seconds": 96.908,
+        "history": 96.907,
+        "encode": 19.027,
+        "sample": 74.006,
+        "cached": [],
+        "pre": 0.00542,
+        "peak": 0.02802,
+        "samples": 77,
+        "max_gap": 1.65
+      },
+      "saved_s": 8.567,
+      "speedup": 1.0884,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "c7d6c8c8ba905c388a78bddc9884279f9ed328760a51496a496b2bdc02136755",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 1,
+      "case": "b",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "b4c8f87176c660d281f243859411a2c79bb977280211702391b1fca3e3dbd0f5",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 93.893,
+        "history": 93.891,
+        "encode": 9.243,
+        "sample": 82.251,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.01043,
+        "peak": 0.01188,
+        "samples": 72,
+        "max_gap": 3.054
+      },
+      "after": {
+        "version": 17,
+        "seconds": 80.368,
+        "history": 80.367,
+        "encode": 6.197,
+        "sample": 71.749,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.01152,
+        "peak": 0.21883,
+        "samples": 63,
+        "max_gap": 2.491
+      },
+      "saved_s": 13.525,
+      "speedup": 1.16829,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "97bb62f5cf25a117e60365217f3ec4241cadeb6e7f8f392321570dac7bc3b14c",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 1,
+      "case": "d",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "d43c1c2ba2d25757260c86b06f4083e518f41998b5c081a52b95bc5a7c4ae637",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 93.073,
+        "history": 93.073,
+        "encode": 8.799,
+        "sample": 82.019,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00604,
+        "peak": 0.01257,
+        "samples": 73,
+        "max_gap": 2.293
+      },
+      "after": {
+        "version": 17,
+        "seconds": 79.847,
+        "history": 79.846,
+        "encode": 5.885,
+        "sample": 71.645,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.0063,
+        "peak": 0.01411,
+        "samples": 62,
+        "max_gap": 3.034
+      },
+      "saved_s": 13.226,
+      "speedup": 1.16564,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "4fbb3081b06c75d6d490443a49e1c929c196f81545aebe6f76c56fe4a1a90087",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 2,
+      "case": "d",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "d43c1c2ba2d25757260c86b06f4083e518f41998b5c081a52b95bc5a7c4ae637",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 93.324,
+        "history": 93.323,
+        "encode": 8.933,
+        "sample": 82.063,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.0054,
+        "peak": 0.03541,
+        "samples": 73,
+        "max_gap": 3.233
+      },
+      "after": {
+        "version": 17,
+        "seconds": 80.517,
+        "history": 80.515,
+        "encode": 6.517,
+        "sample": 71.781,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.01006,
+        "peak": 0.01434,
+        "samples": 63,
+        "max_gap": 2.911
+      },
+      "saved_s": 12.807,
+      "speedup": 1.15906,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "4fbb3081b06c75d6d490443a49e1c929c196f81545aebe6f76c56fe4a1a90087",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 1,
+      "case": "c",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4b042c95aacfac243c712c360176d35037f3cc1b0f70bc8b03e86b0d5c3ccd5d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 94.951,
+        "history": 94.951,
+        "encode": 9.629,
+        "sample": 82.987,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00434,
+        "peak": 0.04894,
+        "samples": 76,
+        "max_gap": 1.416
+      },
+      "after": {
+        "version": 17,
+        "seconds": 82.078,
+        "history": 82.077,
+        "encode": 5.837,
+        "sample": 73.873,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00531,
+        "peak": 0.01642,
+        "samples": 65,
+        "max_gap": 2.486
+      },
+      "saved_s": 12.873,
+      "speedup": 1.15684,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "83a6fb2eb201963460ff4405cd6e45bf945734a61c3fe72b0b237ad5de2efce0",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 2,
+      "case": "c",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4b042c95aacfac243c712c360176d35037f3cc1b0f70bc8b03e86b0d5c3ccd5d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 92.935,
+        "history": 92.933,
+        "encode": 8.996,
+        "sample": 81.586,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.01363,
+        "peak": 0.01181,
+        "samples": 73,
+        "max_gap": 2.357
+      },
+      "after": {
+        "version": 17,
+        "seconds": 79.579,
+        "history": 79.578,
+        "encode": 5.711,
+        "sample": 71.58,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00606,
+        "peak": 0.02771,
+        "samples": 64,
+        "max_gap": 1.357
+      },
+      "saved_s": 13.356,
+      "speedup": 1.16783,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "83a6fb2eb201963460ff4405cd6e45bf945734a61c3fe72b0b237ad5de2efce0",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "portrait_reedit",
+      "session": 3,
+      "case": "c",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "4b042c95aacfac243c712c360176d35037f3cc1b0f70bc8b03e86b0d5c3ccd5d",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 93.046,
+        "history": 93.045,
+        "encode": 9.021,
+        "sample": 81.687,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00482,
+        "peak": 0.01599,
+        "samples": 72,
+        "max_gap": 2.975
+      },
+      "after": {
+        "version": 17,
+        "seconds": 82.026,
+        "history": 82.025,
+        "encode": 5.848,
+        "sample": 73.904,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.01157,
+        "peak": 0.01322,
+        "samples": 64,
+        "max_gap": 2.565
+      },
+      "saved_s": 11.02,
+      "speedup": 1.13435,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "83a6fb2eb201963460ff4405cd6e45bf945734a61c3fe72b0b237ad5de2efce0",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "square_first",
+      "session": 1,
+      "case": "t",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "72788eff171a5a9698a9ecbd3192d2194778791cb80a11d3fb4bce7895a2bcee",
+      "same_input_bytes": true,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 101.098,
+        "history": 101.097,
+        "encode": 18.46,
+        "sample": 79.815,
+        "cached": [],
+        "pre": 0.00588,
+        "peak": 0.02023,
+        "samples": 80,
+        "max_gap": 1.978
+      },
+      "after": {
+        "version": 17,
+        "seconds": 90.813,
+        "history": 90.812,
+        "encode": 16.019,
+        "sample": 71.78,
+        "cached": [],
+        "pre": 0.00515,
+        "peak": 0.01455,
+        "samples": 72,
+        "max_gap": 1.998
+      },
+      "saved_s": 10.285,
+      "speedup": 1.11325,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "b52fcbdf39a3e0425fc1252a879b86fc558fd474e70b5612851842e307ea0090",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "square_reedit",
+      "session": 1,
+      "case": "u",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "ae70165d6e7e59fe33b3071c4e6274db06dc17e111126cc086e1ff2a9a379079",
+      "same_input_bytes": true,
+      "size": [
+        1024,
+        1024
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 90.409,
+        "history": 90.409,
+        "encode": 8.945,
+        "sample": 79.552,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00758,
+        "peak": 0.01404,
+        "samples": 71,
+        "max_gap": 2.441
+      },
+      "after": {
+        "version": 17,
+        "seconds": 78.424,
+        "history": 78.424,
+        "encode": 6.528,
+        "sample": 69.85,
+        "cached": [
+          "3"
+        ],
+        "pre": 0.00479,
+        "peak": 0.02799,
+        "samples": 62,
+        "max_gap": 2.145
+      },
+      "saved_s": 11.985,
+      "speedup": 1.15282,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "6f5780f119bc906135fc8b08cf110be4c04a7a9291b2f672042d40190b7aa4ce",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    },
+    {
+      "group": "short_first",
+      "session": 1,
+      "case": "d",
+      "png_channels": {
+        "7": [
+          0,
+          0,
+          4
+        ],
+        "9": [
+          0,
+          0,
+          4
+        ]
+      },
+      "checked_by_tools_compare": true,
+      "seed": 20261017,
+      "graph_sha256": "d43c1c2ba2d25757260c86b06f4083e518f41998b5c081a52b95bc5a7c4ae637",
+      "same_input_bytes": true,
+      "size": [
+        768,
+        1376
+      ],
+      "before": {
+        "version": 16,
+        "seconds": 103.957,
+        "history": 103.956,
+        "encode": 17.777,
+        "sample": 82.648,
+        "cached": [],
+        "pre": 0.00562,
+        "peak": 0.13495,
+        "samples": 82,
+        "max_gap": 2.09
+      },
+      "after": {
+        "version": 17,
+        "seconds": 95.3,
+        "history": 95.299,
+        "encode": 18.211,
+        "sample": 73.602,
+        "cached": [],
+        "pre": 0.00874,
+        "peak": 0.01385,
+        "samples": 76,
+        "max_gap": 2.078
+      },
+      "saved_s": 8.657,
+      "speedup": 1.09084,
+      "changed_pixels": 0,
+      "max_rgb_error": 0,
+      "rgb_sha256": "4fbb3081b06c75d6d490443a49e1c929c196f81545aebe6f76c56fe4a1a90087",
+      "timing_cohort": "matched",
+      "matching_cached_nodes": true
+    }
+  ],
+  "method_ja": "通常の集計は読み込みノードの再利用状況も等しい組に限定。シードのみ変更、部分編集、CPUへの重み退避、VRAM追加確保は別集計。matching_cached_nodes=false の行は速度比較に使用しない。",
+  "cases_ja": {
+    "5": "木のテーブルに赤いティーポット",
+    "6": "書店の人物写真",
+    "7": "雨の路面電車のイラスト",
+    "9": "路面電車のシード変更",
+    "t": "ティーポットを青に変更",
+    "u": "ティーポットを緑に変更",
+    "a": "上半身、服の色を濃い青緑に変更、腕組み",
+    "b": "同じ指示で赤紫色に変更",
+    "c": "元の姿勢で服の色のみ変更",
+    "d": "短い指示で腕組みと濃い青緑の服",
+    "r": "同じ写真の短い指示でシード変更"
+  },
+  "body": "Whole workflow time from ComfyUI PromptExecutor. The event interval is reported separately in history. Durations in seconds. Measures only successful runs, no queue or server startup.",
+  "png_channels_key": [
+    "pixels with any difference",
+    "largest absolute channel difference",
+    "channel count"
+  ]
+}

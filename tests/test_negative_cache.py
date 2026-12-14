@@ -55,6 +55,44 @@ class NegativeCacheTests(unittest.TestCase):
         return nc.encode_negative(self.clip, self.tokens, self.encode)
 
     @torch.inference_mode()
+    def test_direct_text_negatives_stay_on_the_same_loader(self):
+        tokens = {"qwen3vl_8b": [[(81, 1.0)]], "keep_vision": True}
+        stage = self.clip.cond_stage_model.qwen3vl_8b
+        stage.image_spans = []
+        stage.transformer.visual = None
+        self.assertIsNone(nc._key(self.clip, {**tokens, "keep_vision": False}, text=True))
+        calls = []
+
+        def encode():
+            calls.append(1)
+            return [[torch.full((1, 9, 4096), float(len(calls))), {"pooled_output": None}]]
+
+        def run():
+            return nc.encode_negative(self.clip, tokens, encode, text=True)[0][0]
+
+        with (
+            patch.dict(os.environ, Q21_TEXT_NEGATIVE="1"),
+            patch.object(nc.reload_cache, "current", side_effect=AssertionError),
+        ):
+            run().zero_()
+            self.assertTrue(torch.all(run() == 1))
+            tokens["qwen3vl_8b"][0][0] = (82, 1.0)
+            self.assertTrue(torch.all(run() == 2))
+            self.clip.patcher.patches_uuid = self.clip.cond_stage_model.current_weight_patches_uuid = (
+                uuid4()
+            )
+            self.assertTrue(torch.all(run() == 3))
+            with patch.dict(os.environ, Q21_TEXT_NEGATIVE="0"):
+                self.assertTrue(torch.all(run() == 4))
+            stage.image_spans = [(11, 100)]
+            run()
+            run()
+            self.assertEqual(len(calls), 6)
+            self.assertIsNone(nc._key(self.clip, self.tokens, text=True))
+            self.assertIsNone(nc._copy(self.encode(), text=True))
+            self.assertIsNone(nc._copy([[torch.zeros(1, 8, 4096), {"pooled_output": None}]], text=True))
+
+    @torch.inference_mode()
     def test_cache_snapshots_before_latents_and_returns_independent_copies(self):
         for _ in range(3):
             result = self.run_cached()

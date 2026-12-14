@@ -28,14 +28,24 @@ def project(x, weight, bias):
 
 
 def guarded_project(x, weight, bias, original):
+    out = None
+    if os.getenv("Q21_PATCH_GEMM", "1") == "1" and os.getenv("Q21_ENCODER_GEMM", "1") == "1":
+        try:
+            out = encoder_gemm.patches(x, weight, bias)
+        except (RuntimeError, ValueError):
+            LOG.debug("[Q21] Using individual patch projections")
     try:
-        out = project(x, weight, bias)
+        batched = out is not None
+        if not batched:
+            out = project(x, weight, bias)
         indices = torch.arange(8, device=x.device) * (len(x) - 1) // 7
         sample = original(x.index_select(0, indices))
         if torch.equal(
             out.index_select(0, indices).view(torch.uint8), sample.contiguous().view(torch.uint8)
         ):
-            LOG.info("[Q21] Verified reference patch projection, %d patches", len(x))
+            LOG.info(
+                "[Q21] Verified reference patch projection, %d patches, batched=%s", len(x), batched
+            )
             return out
         LOG.warning("[Q21] Reference patch mismatch, using original")
     except (RuntimeError, ValueError) as err:
@@ -66,12 +76,50 @@ def _fp32(t):
 class ReferenceOps(TorchFunctionMode):
     """Thread-local dispatch after ComfyUI has cast/dequantized the weights."""
 
-    def __init__(self):
+    def __init__(self, *, prompt=False):
         self.layouts = Layouts()
+        self.prompt = prompt
         self.accelerate = os.getenv("Q21_ENCODER_GEMM", "1") == "1"
+        self.convrot = None
+        if self.accelerate and os.getenv("Q21_CONVROT", "1") == "1":
+            self.convrot = getattr(torch.ops.comfy_kitchen, "dequantize_int8_convrot_weight_dtype", None)
+        self.suffix = None
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
+        if (
+            self.convrot is not None
+            and func is self.convrot
+            and not kwargs
+            and len(args) == 4
+            and type(args[2]) is int
+            and type(args[3]) is int
+            and args[2:] == (256, 0)
+            and type(args[0]) is torch.Tensor
+            and tuple(args[0].shape) in encoder_gemm.TEXT
+        ):
+            return self.layouts.checked_call(
+                ("ConvRot FP32", *args[0].shape),
+                lambda: encoder_gemm.restore(*args[:2]),
+                lambda: func(*args),
+            )
+        if self.prompt:
+            if (
+                self.accelerate
+                and func is F.linear
+                and not kwargs
+                and (len(args) == 2 or (len(args) == 3 and args[2] is None))
+                and _fp32(args[0])
+                and _fp32(args[1])
+                and encoder_gemm.supports_prompt(args[0].shape, args[1].shape)
+            ):
+                x, weight = args[:2]
+                return self.layouts.checked_call(
+                    ("Prompt FP32", x.shape[1], *weight.shape),
+                    lambda: encoder_gemm.linear(x, weight, None, prompt=True),
+                    lambda: func(*args),
+                )
+            return func(*args, **kwargs)
         if func is F.conv3d and len(args) == 7 and not kwargs:
             x, weight, bias, stride, padding, dilation, groups = args
             if (
@@ -90,6 +138,8 @@ class ReferenceOps(TorchFunctionMode):
                 return guarded_project(x, weight, bias, lambda z: func(z, *args[1:]))
         elif func is F.linear and len(args) in (2, 3) and not kwargs:
             x, weight = args[:2]
+            if self.suffix is not None:
+                return self.suffix(x, weight, args[2] if len(args) == 3 else None)
             if (
                 self.accelerate
                 and _fp32(x)
@@ -124,6 +174,22 @@ class ReferenceOps(TorchFunctionMode):
 
 
 @contextmanager
+def prompt_ops():
+    """The caller has checked the UC Q8_0 graph and the gfx1200 CLIP path."""
+    if (
+        os.getenv("Q21_PROMPT_GEMM", "1") != "1"
+        or os.getenv("Q21_ENCODER_GEMM", "1") != "1"
+        or torch.__version__ != "2.9.1+rocm7.2.1"
+        or not torch.is_inference_mode_enabled()
+        or torch.is_autocast_enabled("cuda")
+    ):
+        yield
+        return
+    with ReferenceOps(prompt=True) as ops:
+        yield ops
+
+
+@contextmanager
 def reference_ops(clip, tokens):
     """Caller already checked the model, device, source hashes and graph in fast_clip."""
     if (
@@ -134,5 +200,6 @@ def reference_ops(clip, tokens):
     ):
         yield
         return
-    with cached_vision(clip, tokens), ReferenceOps():
-        yield
+    ops = ReferenceOps()
+    with cached_vision(clip, tokens), ops:
+        yield ops

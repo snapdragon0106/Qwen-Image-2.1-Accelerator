@@ -147,10 +147,23 @@ def _pages(storage):
     return view
 
 
-def _hint_upload(spans, label, owners):
+def _send_batches(spans, parallel):
+    if not parallel or len(spans) <= 8 or os.getenv("Q21_IO_BATCH", "1") != "1":
+        _send(spans)
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    # These are independent read-only hints. Finish all batches before
+    # releasing any CPU storage, even when one worker raises.
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="Q21-IO") as pool:
+        batches = (spans[i : i + 8] for i in range(0, len(spans), 8))
+        list(pool.map(_send, batches))
+
+
+def _hint_upload(spans, label, owners, parallel=False):
     try:
         start = perf_counter()
-        _send(spans)
+        _send_batches(spans, parallel)
         # Windows can leave prefetched pages on the standby list. Touch only
         # the CPU storages retained by this scope, without changing their data.
         for span in spans:
@@ -166,11 +179,11 @@ def _hint_upload(spans, label, owners):
 
 
 @contextmanager
-def upload_hint(model, enabled, available=None, *, label="Denoiser"):
+def upload_hint(model, enabled, available=None, *, label="Denoiser", parallel=False):
     """Start before upload when memory allows. Keep mapped pages alive
     until Windows returns, even if the first layer already moved to the GPU.
     """
-    worker, size = _start_hint(model, available, label) if enabled else (None, 0)
+    worker, size = _start_hint(model, available, label, parallel) if enabled else (None, 0)
     token = _UPLOAD_BYTES.set(_UPLOAD_BYTES.get() + size)
     try:
         yield worker is not None
@@ -180,7 +193,7 @@ def upload_hint(model, enabled, available=None, *, label="Denoiser"):
             worker.join()
 
 
-def _start_hint(model, available, label):
+def _start_hint(model, available, label, parallel=False):
     # Only the worker owns the storage references after startup. Never retain
     # skipped weights or keep CPU storage alive through the whole sampler.
     try:
@@ -198,7 +211,9 @@ def _start_hint(model, available, label):
         spans = sorted(s for s in owners if s[0])
         total = sum(n for _, n in spans)
         if total and available >= total + (5 << 30):
-            task = Thread(target=_hint_upload, args=(spans, label, owners), name="Q21-read-ahead")
+            task = Thread(
+                target=_hint_upload, args=(spans, label, owners, parallel), name="Q21-read-ahead"
+            )
             task.start()
             return task, total
     except (

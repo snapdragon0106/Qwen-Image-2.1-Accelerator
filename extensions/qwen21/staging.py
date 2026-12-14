@@ -75,7 +75,7 @@ def _supported(clip):
         return False
 
 
-def _can_reuse():
+def _can_reuse(*, mapped_only=False):
     if os.environ.get("Q21_CLIP_REUSE") == "0":
         return False
     try:
@@ -87,7 +87,7 @@ def _can_reuse():
             return False
         # Keep references to existing CPU pages only. Don't clone large tensors
         # or pin their memory, so the OS can still evict file-backed pages.
-        return psutil.virtual_memory().available >= 3 * 1024**3
+        return mapped_only or psutil.virtual_memory().available >= 3 * 1024**3
     except (ImportError, OSError):
         return False
 
@@ -126,7 +126,21 @@ def fast_clip(clip, has_images, *, weight_name=None):
     try:
         for parent, name, _ in unused:
             setattr(parent, name, None)
-        if _can_reuse():
+        normal = _can_reuse()
+        mapped = None
+        if (
+            not normal
+            and weight_name == "qwen-image-2.1-UC-Q8_0.gguf"
+            and os.getenv("Q21_MAPPED_CLIP", "1") == "1"
+            and _can_reuse(mapped_only=True)
+        ):
+            # If RAM is tight, keep views of the already mapped weights only.
+            # Copying ~6 GiB from VRAM to fresh private host buffers on unload
+            # is considerably more expensive, especially near the commit limit.
+            from .win_memory import mapped_pages
+
+            mapped = mapped_pages()
+        if normal or mapped is not None:
             for layer in tf.model.modules():
                 w = layer._parameters.get("weight")
                 if (
@@ -134,6 +148,7 @@ def fast_clip(clip, has_images, *, weight_name=None):
                     and type(w).__name__ == "QuantizedTensor"
                     and not w.requires_grad
                     and getattr(w, "_qdata", None) is not None
+                    and (normal or mapped(w._qdata))
                 ):
                     saved.append((layer, w))
         LOG.info("[Q21] CLIP omitted %.1f MiB, CPU weights retained: %d", skipped / 2**20, len(saved))
@@ -142,18 +157,19 @@ def fast_clip(clip, has_images, *, weight_name=None):
 
             import torch
 
-            # Only Q4_K_M improved in the text-only A/B runs. Keep the
-            # synchronous encoder hint and concurrent GGUF warmup for Q8_0.
-            q4_text = (
+            # Only opt in for the direct UC path. The worker owns its
+            # original CPU storages through upload, including on interruption.
+            q8 = weight_name == "qwen-image-2.1-UC-Q8_0.gguf"
+            uc_text = (
                 weight_name == "qwen-image-2.1-UC-Q4_K_M.gguf"
-                and os.getenv("Q21_TEXT_UPLOAD", "1") == "1"
-            )
+                or (q8 and os.getenv("Q21_Q8_UPLOAD", "1") == "1")
+            ) and os.getenv("Q21_TEXT_UPLOAD", "1") == "1"
             if (
-                (has_images or q4_text)
+                (has_images or uc_text)
                 and torch.__version__ == "2.9.1+rocm7.2.1"
                 and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
             ):
-                with prefetch.upload_hint(model, True, label="Encoder") as started:
+                with prefetch.upload_hint(model, True, label="Encoder", parallel=q8) as started:
                     # Preserve the synchronous text hint if RAM is too tight for a worker.
                     if not has_images and not started:
                         prefetch.request(model)

@@ -48,6 +48,15 @@ class LayoutDecision(unittest.TestCase):
 
         self.assertTrue(direct().square_reference)
         self.assertEqual(direct().prefix_base, 4096)
+        ref.shape = (1, 64, 48, 48)
+        self.assertTrue(direct().region)
+        self.assertEqual(direct().image_tokens, 2304)
+        self.assertEqual(direct().prefix_base, 2304)
+        self.assertFalse(direct(q4).region)
+        self.assertFalse(direct(reference=False).region)
+        with patch.dict(os.environ, Q21_REGION="0"):
+            self.assertFalse(direct().region)
+        ref.shape = (1, 64, 64, 64)
         self.assertEqual(direct(reference=False).prefix_base, 0)
         self.assertIsNone(direct(omni.MODEL).prefix_base)
         self.assertIsNone(direct("unknown.gguf").prefix_base)

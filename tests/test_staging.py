@@ -25,6 +25,34 @@ def fixture():
 
 
 class StagingTests(unittest.TestCase):
+    @patch.object(staging, "_supported", return_value=True)
+    @patch.dict(os.environ, Q21_CLIP_REUSE="1", Q21_MAPPED_CLIP="1", Q21_READ_AHEAD="0")
+    def test_low_memory_keeps_only_mapped_text_weights(self, *_):
+        uc = "qwen-image-2.1-UC-Q8_0.gguf"
+        for name, has_images, mapped, expected in (
+            (uc, False, True, True),
+            (uc, False, False, False),
+            (uc, True, True, True),
+            (None, False, True, False),
+        ):
+            clip, tf, layer = fixture()
+            cpu = layer._parameters["weight"]
+            gpu = type(cpu)("cuda")
+            with (
+                patch(
+                    "importlib.metadata.version",
+                    side_effect=lambda name: "2.9.1+rocm7.2.1" if name == "torch" else "0.2.37",
+                ),
+                patch("psutil.virtual_memory", return_value=NS(available=2 << 30)),
+                patch(
+                    "extensions.qwen21.win_memory.mapped_pages",
+                    return_value=lambda t: mapped and t is cpu._qdata,
+                ),
+                staging.fast_clip(clip, has_images, weight_name=name),
+            ):
+                layer._parameters["weight"] = gpu
+            self.assertIs(layer._parameters["weight"], cpu if expected else gpu)
+
     @patch.dict(os.environ, {"Q21_CLIP_REUSE": "1"})
     def test_reuse_requires_known_dependencies(self):
         with (
@@ -44,7 +72,9 @@ class StagingTests(unittest.TestCase):
             patch("extensions.qwen21.prefetch.request") as direct,
         ):
             with staging.fast_clip(clip, True):
-                hint.assert_called_once_with(clip.cond_stage_model, True, label="Encoder")
+                hint.assert_called_once_with(
+                    clip.cond_stage_model, True, label="Encoder", parallel=False
+                )
                 direct.assert_not_called()
             with staging.fast_clip(clip, False, weight_name=name):
                 self.assertEqual(hint.call_count, 2)
@@ -67,16 +97,24 @@ class StagingTests(unittest.TestCase):
 
     @patch.object(staging, "_supported", return_value=True)
     @patch("torch.__version__", "2.9.1+rocm7.2.1")
-    def test_q8_text_keeps_original_read_ahead(self, *_):
+    def test_q8_text_hint_only_for_direct_uc(self, *_):
         clip, _, _ = fixture()
         with (
             patch("extensions.qwen21.prefetch.upload_hint") as hint,
             patch("extensions.qwen21.prefetch.request") as direct,
         ):
-            for name in ("qwen-image-2.1-UC-Q8_0.gguf", "qwen-image-2.1-step90000-Q8_0.gguf", None):
+            uc = "qwen-image-2.1-UC-Q8_0.gguf"
+            for name in ("qwen-image-2.1-step90000-Q8_0.gguf", None):
                 with staging.fast_clip(clip, False, weight_name=name):
                     hint.assert_not_called()
+            with (
+                patch.dict(os.environ, Q21_Q8_UPLOAD="0"),
+                staging.fast_clip(clip, False, weight_name=uc),
+            ):
+                hint.assert_not_called()
             self.assertEqual(direct.call_count, 3)
+            with staging.fast_clip(clip, False, weight_name=uc):
+                hint.assert_called_once_with(clip.cond_stage_model, True, label="Encoder", parallel=True)
 
     def test_unsupported_is_unchanged(self):
         clip, tf, _ = fixture()

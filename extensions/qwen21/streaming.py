@@ -115,7 +115,7 @@ class Reader:
             and source.ndim == 5
             and source.shape[:2] == (1, 2)
             and source.shape[3:] == (32, 128)
-            and 4096 <= source.shape[2] <= 4640
+            and (2304 <= source.shape[2] <= 2816 or 4096 <= source.shape[2] <= 4640)
             and source.nbytes <= t.capacity
             and self.slot["params"][i] is None
         ):

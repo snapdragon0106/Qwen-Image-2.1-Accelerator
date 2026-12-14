@@ -7,6 +7,17 @@ from extensions.qwen21 import prefetch
 
 
 class PrefetchTests(unittest.TestCase):
+    def test_each_range_requested_once_even_for_partial_batch(self):
+        spans = [(i, 100) for i in range(19)]
+        with patch.object(prefetch, "_send") as send:
+            prefetch._send_batches(spans, True)
+            groups = [c.args[0] for c in send.call_args_list]
+            self.assertCountEqual(groups, [spans[:8], spans[8:16], spans[16:]])
+            send.reset_mock()
+            with patch.dict(prefetch.os.environ, Q21_IO_BATCH="0"):
+                prefetch._send_batches(spans, True)
+            send.assert_called_once_with(spans)
+
     def test_file_hint_uses_mapping_without_writing(self):
         from pathlib import Path
 

@@ -2,6 +2,12 @@
 
 [English](README.md) · [测试与复现](BENCHMARKS.md) · [参与开发](CONTRIBUTING.md)
 
+**同一张照片再次编辑从 93.20 秒缩短到 80.44 秒，21 组对照测试的所有像素完全一致。**
+
+[Beta 17 实测](BENCHMARKS.md#beta-17)在 RX 9060 XT 16 GB 上，相比 Beta 16，再次编辑耗时降低 13.7%，更换文生图提示词耗时降低 19.1%（各 6 组的中位数）。使用 `Start-QwenImage-Fast.cmd --reuse-reference` 启用参考图复用。
+
+![未启用引擎与 Beta 9、15、16、17 的耗时对比](beta17-zh.svg)
+
 这是一个支持文生图和参考图编辑的 ComfyUI 扩展。测试版已在 Windows 11 和 Radeon RX 9060 XT 16 GB 上验证。[NVIDIA CUDA、Intel XPU 和 Linux 支持](PLATFORMS.md)处于实验阶段，尚未在这些环境中验证 GPU 图像生成。
 
 **Beta 9 与未安装本扩展的 ComfyUI-GGUF 对比**　在一张 RX 9060 XT 16 GB 上使用 Q8_0 时，文生图和参考图编辑的速度分别为原来的 **9.98 倍**和 **9.75 倍**。两组输出的每个像素的 RGB 值均完全一致。[每种配置各计时一次，详见测试条件与局限](BENCHMARKS.md#beta-9-vs-stock-comfyui-gguf-with-q8_0)。
@@ -9,7 +15,7 @@
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
-2. 下载 [v0.3.0-beta.16 源码压缩包](https://github.com/snapdragon0106/Qwen-Image-2.1-Accelerator/archive/refs/tags/v0.3.0-beta.16.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
+2. 下载 [v0.3.0-beta.17 源码压缩包](https://github.com/snapdragon0106/Qwen-Image-2.1-Accelerator/archive/refs/tags/v0.3.0-beta.17.zip)，将解压后的目录放在 `ComfyUI_windows_portable` 的同级目录。
 3. 等待现有任务完成后关闭原服务，运行 `Start-QwenImage-Fast.cmd`。无需重新安装依赖。
 4. 在[本地界面](http://127.0.0.1:8188/)中导入 workflows 目录下的 `qwen21_normal.json` 或 `qwen21_image_edit.json`。选择本地模型和参考图。运行后查看控制台中的 `[Q21]` 日志。
 5. 任务完成后按 Ctrl+C 退出。使用原启动程序即可恢复普通模式。

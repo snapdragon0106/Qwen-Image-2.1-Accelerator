@@ -1,5 +1,6 @@
 import ctypes as ct
 import unittest
+from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 from extensions.qwen21 import win_memory as wm
@@ -13,6 +14,35 @@ class DedicatedUsageTests(unittest.TestCase):
         self.pdh.PdhCollectQueryData.return_value = 0
         self.enterContext(patch.object(wm.sys, "platform", "win32"))
         self.dll = self.enterContext(patch.object(ct, "WinDLL", create=True, return_value=self.pdh))
+
+    @unittest.skipUnless(ct.sizeof(ct.c_void_p) == 8, "64-bit Windows ABI")
+    def test_mapped_check_only_covers_live_committed_regions(self):
+        def query(address, region, size):
+            self.assertEqual(size, 48)
+            data = region._obj
+            data.base, data.size = address & ~4095, 4096
+            data.state = 0x1000 if address < 12288 else 0x2000
+            data.kind = 0x20000 if 8192 <= address < 12288 else 0x40000
+            return size
+
+        self.pdh.VirtualQuery.side_effect = query
+        mapped = wm.mapped_pages()
+
+        def item(address, size=512):
+            return NS(
+                device=NS(type="cpu"), is_contiguous=lambda: True, nbytes=size, data_ptr=lambda: address
+            )
+
+        self.assertTrue(mapped(item(4096)))
+        self.assertTrue(mapped(item(7680)))
+        self.pdh.VirtualQuery.assert_called_once()
+        self.assertFalse(mapped(item(7681)))
+        self.assertFalse(mapped(item(8192)))
+        self.assertFalse(mapped(item(12288)))
+        self.assertFalse(mapped(item(0)))
+        self.assertFalse(mapped(item(4096, 0)))
+        self.pdh.VirtualQuery.side_effect = OSError("not available")
+        self.assertFalse(mapped(item(16384)))
 
     def values(self, *samples):
         def read(counter, flags, size, count, buffer):

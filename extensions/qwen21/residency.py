@@ -69,7 +69,7 @@ def encoder_limit(total, external):
     return max(4 * GIB, min(7 * GIB, remaining - scratch))
 
 
-def guided_encoder_limit(patcher, *, reuse=False, turbo=False, replay=False):
+def guided_encoder_limit(patcher, *, reuse=False, turbo=False, replay=False, direct_uc=False):
     if os.getenv("Q21_ENCODER_BUDGET") == "0" or os.getenv("Q21_RESIDENT_GIB") == "0":
         return None
     try:
@@ -79,6 +79,9 @@ def guided_encoder_limit(patcher, *, reuse=False, turbo=False, replay=False):
             return None
         total = mm.get_total_memory(patcher.load_device)
         external = omni.with_adapter(external_usage(patcher), turbo)
+        if direct_uc and not turbo and fit_encoder(total, external, patcher.model_size(), replay):
+            LOG.info("[Q21] Full Q8 encoder budget within dedicated memory")
+            return None
         if reuse:
             LOG.info("[Q21] Encoder including unused head: %.1f MiB", patcher.model_size() / 2**20)
         if reuse and can_restore_full(total, external, patcher.model_size(), replay=replay):
@@ -87,6 +90,20 @@ def guided_encoder_limit(patcher, *, reuse=False, turbo=False, replay=False):
         return encoder_limit(total, external)
     except (ImportError, AttributeError, TypeError, RuntimeError, ValueError):
         return None
+
+
+def fit_encoder(total, external, size, replay):
+    # The verified encoder temporarily hides its unused 594 MiB head. Budget
+    # for 8324 MiB of actual parameters, plus space for FP32 intermediates.
+    # A replay hint can miss. Leave room for the vision tower in either case.
+    return (
+        os.getenv("Q21_COMPACT_Q8", "1") == "1"
+        and os.getenv("Q21_FIT_Q8", "1") == "1"
+        and 15 * GIB <= total <= 17 * GIB
+        and external is not None
+        and 8917 << 20 <= size < 8918 << 20
+        and total - external >= (10560 if replay else 10752) << 20
+    )
 
 
 def can_restore_full(total, external, size, *, replay=False):
@@ -137,7 +154,7 @@ def model_limit(model, profiled, reference=True, *, guided=False, turbo=False):
         return None
 
 
-def host_ready(cache_bytes):
+def host_ready(cache_bytes, *, direct_uc=False):
     """Leave ComfyUI's RAM headroom intact even after allocating both BF16 slots."""
     from comfy import memory_management, system_memory
 
@@ -147,6 +164,13 @@ def host_ready(cache_bytes):
         return False
     reserve = max(2 * GIB, memory_management.RAM_CACHE_HEADROOM // 2)
     target = cache_bytes + reserve + GIB
+    # The 7.2 GiB UC file is paged in *after* this measurement. A free
+    # 7-8 GiB now can become < 1 GiB on the next encode if ComfyUI keeps
+    # CLIP alive. Ask the native cache to leave upload space, but still
+    # allow native host slots when only our original minimum can be met.
+    preferred = target
+    if direct_uc and os.getenv("Q21_UPLOAD_HEADROOM", "1") == "1":
+        preferred = max(target, cache_bytes + 8 * GIB)
     available = system_memory.virtual_memory_available()
     LOG.info(
         "[Q21] Host RAM available %.0f MiB, prefix needs %.0f MiB (%.0f MiB with headroom)",
@@ -154,7 +178,7 @@ def host_ready(cache_bytes):
         cache_bytes / 2**20,
         target / 2**20,
     )
-    if available >= target:
+    if available >= preferred:
         return True
     release = getattr(memory_management, "extra_ram_release", None)
     if (
@@ -167,7 +191,7 @@ def host_ready(cache_bytes):
         # At KSampler entry the encoder is finished. ComfyUI retains pending
         # graph dependencies independently of its reusable node outputs.
         for active in (False, True):
-            release(target, free_active=active)
+            release(preferred, free_active=active)
             if active:
                 gc.collect()
             # Eviction estimates do not include all of CLIP's backing storage.
@@ -177,13 +201,15 @@ def host_ready(cache_bytes):
                 "current" if active else "inactive",
                 available / 2**20,
             )
-            if available >= target:
+            if available >= preferred:
                 return True
+    if available >= target:
+        return True
     LOG.info("[Q21] Keeping original prefix placement: insufficient host RAM")
     return False
 
 
-def prefix_bytes(base, args):
+def prefix_bytes(base, args, *, region=False):
     """Recognize the stock sampler's two single-image conditioning lists."""
     import torch
 
@@ -199,7 +225,9 @@ def prefix_bytes(base, args):
     if blocks[0].attn.to_q.weight.tensor_type.name != "Q8_0":
         return None
     shape = args[7]["samples"].shape
-    if len(shape) != 4 or shape[:2] != (1, 64) or shape[2] * shape[3] not in (4096, 4128):
+    if len(shape) != 4 or shape[:2] != (1, 64):
+        return None
+    if shape[2] * shape[3] not in (4096, 4128) and not (region and shape[2:] == (48, 48)):
         return None
     lengths = []
     for branch in args[5:7]:
@@ -243,8 +271,8 @@ def sampling_budget(model, limit, args, *, direct_uc=False):
         and "optimized_attention_override" not in options
     )
     try:
-        size = prefix_bytes(model.model, args) if enabled else None
-        use_host = size is not None and host_ready(size)
+        size = prefix_bytes(model.model, args, region=direct_uc) if enabled else None
+        use_host = size is not None and host_ready(size, direct_uc=direct_uc)
     except (
         AttributeError,
         ImportError,
@@ -265,10 +293,11 @@ def sampling_budget(model, limit, args, *, direct_uc=False):
     # A 7.5 GiB ceiling can fit the whole Q8_0 denoiser on an idle 16 GiB card.
     ceiling_mib = 7680 if os.getenv("Q21_HOST_WEIGHTS", "1") == "1" else 4608
     budget = min(limit + 2 * GIB, ceiling_mib * 2**20)
-    # Avoid a cliff where a few MiB of desktop memory evict the final Q8
-    # weights and disable all local prefix layers. Keep at least 3712 MiB
-    # for scratch. The actual post-load counter still bounds the K/V window.
-    if direct_uc and 6984 << 20 <= budget < 7368 << 20 and os.getenv("Q21_FIT_Q8", "1") == "1":
+    # Only the exact UC Q8 route with two host slots can use the smaller
+    # reserve. Leave 3200 MiB for scratch. The post-load counter independently
+    # gates both local K/V layers and transfer buffers.
+    floor = 6472 if os.getenv("Q21_COMPACT_Q8", "1") == "1" else 6984
+    if direct_uc and floor << 20 <= budget < 7368 << 20 and os.getenv("Q21_FIT_Q8", "1") == "1":
         LOG.info("[Q21] Completing UC Q8 residency from %.1f MiB", budget / 2**20)
         budget = 7368 << 20
     policy = {"device": "cpu", "dtype": "default"}

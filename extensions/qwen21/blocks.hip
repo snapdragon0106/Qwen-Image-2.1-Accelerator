@@ -36,3 +36,56 @@ extern "C" __global__ void silu_product(const vec* __restrict__ gate,
         out[j] = narrow(widen(table[a[j]]) * widen(b[j]));
     dst[i] = out;
 }
+
+// Retain the native 256 independent FP32 sums and their reduction order.
+// The last five levels fit in a single wave. A distinct mailbox for each
+// moment allows every wave to consume the first result independently.
+__device__ inline float row_average(float part, float* mailbox) {
+    unsigned i = threadIdx.x;
+    mailbox[i] = part;
+    __syncthreads();
+    if (i < 128) mailbox[i] = part += mailbox[i + 128];
+    __syncthreads();
+    if (i < 64) mailbox[i] = part += mailbox[i + 64];
+    __syncthreads();
+    if (i < 32) {
+        part += mailbox[i + 32];
+        #pragma unroll
+        for (unsigned stride = 16; stride; stride >>= 1)
+            part += __shfl_xor(part, stride);
+        if (!i) mailbox[0] = part;
+    }
+    __syncthreads();
+    return mailbox[0] * (1.0f / 4096);
+}
+
+// One workgroup handles one full Qwen row. Keep the 16 values per lane
+// in registers through both moments. No change of precision or epsilon.
+extern "C" __global__ void norm4096(const word* __restrict__ src,
+                                     const word* __restrict__ scale,
+                                     const word* __restrict__ shift,
+                                     word* __restrict__ out) {
+    __shared__ float first[256], second[256];
+    const unsigned base = blockIdx.x * 4096 + threadIdx.x;
+    float values[16], partial = 0;
+    #pragma unroll
+    for (unsigned j = 0; j < 16; ++j) {
+        values[j] = widen(src[base + j * 256]);
+        partial += values[j];
+    }
+    float mean = row_average(partial, first);
+    float variance = 0;
+    #pragma unroll
+    for (unsigned j = 0; j < 16; ++j) {
+        values[j] -= mean;
+        variance = __builtin_fmaf(values[j], values[j], variance);
+    }
+    float inv = rsqrtf(row_average(variance, second) + 1.e-6f);
+    #pragma unroll
+    for (unsigned j = 0; j < 16; ++j) {
+        unsigned offset = threadIdx.x + 256 * j;
+        float z = values[j] * inv;
+        float s = 1.0f + widen(scale[offset]);
+        out[base + 256 * j] = narrow(__builtin_fmaf(z, s, widen(shift[offset])));
+    }
+}

@@ -14,6 +14,8 @@ ATTENTION_HASH = "26ae302355066b7fe5363840268c73d937e33ec40341a0458ca8aa97493b52
 
 def reference_geometry(q, k, v, pk, pv, *, square_reference):
     rows = 4096 if square_reference else 4128
+    if square_reference and q.shape == (1, 2304, 32, 128):
+        rows = 2304
     return (
         q.shape == k.shape == v.shape == (1, rows, 32, 128)
         and pk.ndim == 4
@@ -43,7 +45,7 @@ def joined(prefix, current):
 
 def pack(layouts, prefix, current):
     # The join_tokens HIP kernel has a fixed 4128-token row stride.
-    if layouts.blocks is None or current.shape[1] == 4096:
+    if layouts.blocks is None or current.shape[1] != 4128:
         return joined(prefix, current)
     return layouts.checked_call(
         ("join", prefix.shape[1], current.shape[1]),

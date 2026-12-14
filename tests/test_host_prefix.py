@@ -54,6 +54,20 @@ class HostMemoryTests(unittest.TestCase):
         self.assertFalse(r.host_ready(4 * r.GIB))
         self.assertEqual(self.memory.extra_ram_release.call_count, 2)
 
+    def test_uc_requests_upload_headroom_without_changing_host_safety_floor(self):
+        self.available.return_value = 8 * r.GIB
+        self.assertTrue(r.host_ready(4 * r.GIB, direct_uc=True))
+        self.assertEqual(
+            self.memory.extra_ram_release.call_args_list,
+            [call(12 * r.GIB, free_active=False), call(12 * r.GIB, free_active=True)],
+        )
+        self.memory.extra_ram_release.reset_mock()
+        with patch.dict(os.environ, Q21_UPLOAD_HEADROOM="0"):
+            self.assertTrue(r.host_ready(4 * r.GIB, direct_uc=True))
+        self.memory.extra_ram_release.assert_not_called()
+        self.available.return_value = 7 * r.GIB - 1
+        self.assertFalse(r.host_ready(4 * r.GIB, direct_uc=True))
+
     def test_no_reclamation_if_comfy_cache_disabled(self):
         self.memory.extra_ram_release_callback = None
         self.assertFalse(r.host_ready(4 * r.GIB))
@@ -112,7 +126,7 @@ class HostPrefixTests(unittest.TestCase):
         with self.assertRaises(InterruptedError), self.run_budget() as budget:
             self.assertEqual(budget, 5 * r.GIB)
             self.assertEqual(self.options["qwen_image21_cache"], {"device": "cpu", "dtype": "default"})
-            self.ready.assert_called_once_with(4242 * 2**20)
+            self.ready.assert_called_once_with(4242 * 2**20, direct_uc=False)
             raise InterruptedError
         self.assertEqual(self.options, {})
 
@@ -159,11 +173,14 @@ class HostPrefixTests(unittest.TestCase):
 
     def test_only_direct_uc_can_take_last_few_mib_from_host_prefix_scratch(self):
         # 4.9 GiB of desktop allocations used to evict the last Q8 layers.
-        for before, after in ((7228, 7368), (6984, 7368), (6983, 6983), (7480, 7480)):
+        for before, after in ((7228, 7368), (6984, 7368), (6472, 7368), (6471, 6471), (7480, 7480)):
             self.limit = (before - 2048) << 20
             with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
                 self.assertEqual(budget, after << 20)
-                self.assertGreaterEqual(self.limit + (6 << 30) - budget, 3712 << 20)
+                self.assertGreaterEqual(self.limit + (6 << 30) - budget, 3200 << 20)
+            with patch.dict(os.environ, Q21_COMPACT_Q8="0"):
+                with r.sampling_budget(self.model, self.limit, self.args, direct_uc=True) as budget:
+                    self.assertEqual(budget, (after if before >= 6984 else before) << 20)
             with self.run_budget() as budget:
                 self.assertEqual(budget, before << 20)
             with patch.dict(os.environ, Q21_FIT_Q8="0"):

@@ -1,6 +1,10 @@
 """HIPRTC bridge. No system compiler, PyTorch extension build or GPU copy."""
 
+from contextlib import contextmanager
 import ctypes as ct
+from functools import lru_cache
+import logging
+from threading import Lock, Thread
 from ctypes.util import find_library
 from importlib.util import find_spec
 import math
@@ -47,12 +51,64 @@ def _check(status, operation):
         raise RuntimeError(f"{operation} failed ({status})")
 
 
+_PROMPT_KERNELS = ("encoder_gemm.hip", "wave.hip", "blocks.hip", "fused.hip", "dequant.hip")
+_RTC_LOCK = Lock()
+
+
 def _compile(arch, filename="dequant.hip"):
+    # Key by the actual bytes passed to HIPRTC. No binaries are read from disk.
+    source = Path(__file__).with_name(filename).read_bytes()
+    if arch == "gfx1200" and filename in _PROMPT_KERNELS and os.name == "nt":
+        with _RTC_LOCK:
+            return _cached(arch, filename, source)
+    return _build(arch, filename, source)
+
+
+@lru_cache(maxsize=len(_PROMPT_KERNELS))
+def _cached(arch, filename, source):
+    return _build(arch, filename, source)
+
+
+def _prepare():
+    # CPU compiler only. hipModuleLoadData and all device validation still
+    # run on the ComfyUI thread, using the same launch path as a cold start.
+    for name in _PROMPT_KERNELS:
+        try:
+            _compile("gfx1200", name)
+        except (ImportError, AttributeError, ValueError, RuntimeError, OSError, MemoryError):
+            logging.getLogger("qwen21").debug("Compiler preparation unavailable for %s", name)
+            return
+
+
+@contextmanager
+def prepare(enabled):
+    """Overlap cold compilation with input processing. Join even on cancellation."""
+    job = None
+    if (
+        enabled
+        and os.name == "nt"
+        and torch.__version__ == "2.9.1+rocm7.2.1"
+        and os.getenv("Q21_PREPARE_HIP", "1") == "1"
+        and _cached.cache_info().currsize < len(_PROMPT_KERNELS)
+    ):
+        try:
+            thread = Thread(target=_prepare, name="Q21-HIPRTC")
+            thread.start()
+            job = thread
+        except (RuntimeError, MemoryError, OSError):
+            logging.getLogger("qwen21").debug("Cannot start compiler preparation")
+    try:
+        yield
+    finally:
+        if job is not None:
+            job.join()
+
+
+def _build(arch, filename, source):
     rtc = _library("hiprtc")
     create = _bind(rtc, "hiprtcCreateProgram", P_PTR, CSTR, CSTR, ct.c_int, PTR, PTR)
     destroy = _bind(rtc, "hiprtcDestroyProgram", P_PTR)
     compile_program = _bind(rtc, "hiprtcCompileProgram", PTR, ct.c_int, ct.POINTER(CSTR))
-    source = Path(__file__).with_name(filename).read_bytes()
     prog = PTR()
     _check(
         create(ct.byref(prog), source, filename.encode("ascii"), 0, None, None), "hiprtcCreateProgram"

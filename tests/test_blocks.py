@@ -1,7 +1,7 @@
 import os
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 import torch.nn.functional as F
@@ -67,8 +67,8 @@ class BlockTests(unittest.TestCase):
 
     def test_bad_join_disables_only_this_length_and_returns_original(self):
         layouts = layout.Layouts()
-        a = torch.arange(32).reshape(1, 4, 2, 4)
-        b = a + 32
+        a = torch.arange(4128 * 8).reshape(1, 4128, 2, 4)
+        b = a + a.numel()
         calls = []
 
         def broken(x, y):
@@ -79,6 +79,11 @@ class BlockTests(unittest.TestCase):
         expected = torch.cat((a, b), dim=1).transpose(1, 2)
         for _ in range(2):
             self.assertTrue(torch.equal(prefix.pack(layouts, a, b), expected))
+        self.assertEqual(len(calls), 1)
+        for rows in (2304, 4096):
+            self.assertTrue(
+                torch.equal(prefix.pack(layouts, a, b[:, :rows]), expected[:, :, : 4128 + rows])
+            )
         self.assertEqual(len(calls), 1)
 
     def test_forward_cleanup_and_fallback(self):
@@ -132,6 +137,52 @@ class BlockTests(unittest.TestCase):
         with patch.dict(os.environ, {"Q21_BLOCKS": "0"}), tune_blocks(None, layouts, True):
             self.assertIsNone(layouts.blocks)
 
+    @torch.inference_mode()
+    def test_norm_only_replaces_known_uniform_scale_rows(self):
+        from extensions.qwen21.blocks import tune_norm
+
+        scales = (object(), object())
+        first, second = SimpleNamespace(eps=1e-6), SimpleNamespace(eps=1e-6)
+        block = SimpleNamespace(img_norm1=first, img_norm2=second)
+        net = SimpleNamespace(transformer_blocks=[block])
+        x = torch.tensor([1.0]).expand(1, 4128, 4096)
+        shift = object()
+        calls = []
+
+        def native(norm, x, scale, prefix_len, zero):
+            calls.append(prefix_len)
+            return x
+
+        module = SimpleNamespace(
+            __file__=__file__,
+            _modulated_norm=native,
+            QwenImage21TransformerBlock=type(block),
+            comfy=SimpleNamespace(model_management=SimpleNamespace(in_training=False)),
+        )
+        layouts = layout.Layouts()
+        layouts.prefix_base = 4128
+        layouts.blocks = SimpleNamespace(norm=Mock(return_value=x))
+        with patch.dict(os.environ, Q21_ROW_NORM="1"), tune_norm(module, net, layouts):
+            run = module._modulated_norm
+            self.assertIs(run(first, x, scales, 0, shift), x)
+            self.assertIs(layouts.blocks.norm.call_args.args[1], scales[1])
+            self.assertIs(run(second, x, scales, 4128, shift), x)
+            self.assertIs(layouts.blocks.norm.call_args.args[1], scales[0])
+            run(second, x, scales, 4050, shift)
+            run(SimpleNamespace(eps=1e-6), x, scales, 0, shift)
+            second.eps = 1e-4
+            run(second, x, scales, 0, shift)
+            module.comfy.model_management.in_training = True
+            run(first, x, scales, 0, shift)
+            self.assertEqual(layouts.blocks.norm.call_count, 2)
+            self.assertEqual(calls, [0, 4128, 4050, 0, 0, 0])
+        self.assertIs(module._modulated_norm, native)
+        with patch.dict(os.environ, Q21_ROW_NORM="0"), tune_norm(module, net, layouts):
+            self.assertIs(module._modulated_norm, native)
+        with patch.dict(os.environ, Q21_ROW_NORM="1"), tune_norm(module, net, layouts):
+            module._modulated_norm = torch.neg
+        self.assertIs(module._modulated_norm, torch.neg)
+
 
 @unittest.skipUnless(os.getenv("Q21_TEST_HIP") == "1", "requires Radeon")
 class BlockDeviceTests(unittest.TestCase):
@@ -145,6 +196,30 @@ class BlockDeviceTests(unittest.TestCase):
 
         cls.device = torch.device("cuda", torch.cuda.current_device())
         cls.kernels = Kernels(cls.device)
+
+    @torch.inference_mode()
+    def test_adaln_matches_native_for_both_prefix_and_target(self):
+        import comfy_kitchen as ck
+
+        for n in (2304, 2319, 4096, 4128, 4143, 4281, 4640):
+            x = torch.randn((1, n, 4096), device=self.device, dtype=torch.bfloat16)
+            x[:, 0].zero_()
+            x[:, 1].fill_(2.0)
+            x[:, 2].mul_(0.002).add_(0.75)
+            x[:, 3].mul_(123.0)
+            s = torch.randn_like(x[:, :1])
+            zero = torch.zeros_like(s)
+            expected = ck.adaln(x, s, zero, 1e-6)
+            actual = self.kernels.norm(x, s, zero)
+            self.assertTrue(torch.equal(actual.view(torch.int16), expected.view(torch.int16)), n)
+        for inputs in [
+            (x[:, :2], s, zero),
+            (x, s.float(), zero),
+            (x, s, zero[..., :1]),
+            (x.transpose(1, 2), s, zero),
+        ]:
+            with self.assertRaises(ValueError):
+                self.kernels.norm(*inputs)
 
     @torch.inference_mode()
     def test_join_exact_for_first_last_and_odd_prefix(self):
