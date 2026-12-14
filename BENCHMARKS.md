@@ -20,6 +20,21 @@ python tools/compare.py metrics/run2/stock metrics/run2/hip
 
 Each mode starts a separate local server and actually generates two images. Always use a fresh output directory. Inspect `console.log` for the backend, any fallback and feature checks. Keep the metrics directory private. It contains prompts, images and local paths.
 
+## Beta 9 vs stock ComfyUI-GGUF with Q8_0
+
+On the RX 9060 XT 16 GB above, we ran the same workflow within each pair with this extension disabled (stock) and enabled (Beta 9). Each cell represents one accepted run. Times include model loading, encoding, sampling, decoding and saving, excluding server startup and queue time.
+
+| Task | Stock | Beta 9 | Speedup | Time saved | RGB pixels changed |
+|---|---:|---:|---:|---:|---:|
+| Text to image, 1024 × 1024, red ceramic teapot | 1,016.281 s | 101.821 s | 9.98× | 89.98% | 0 / 1,048,576 |
+| One reference, 768 × 1376, portrait clothing edit | 1,082.756 s | 111.070 s | 9.75× | 89.74% | 0 / 1,056,768 |
+
+Use Qwen Image 2.1 UC Q8_0 with the encoder and VAE above, seed 20261017, 25 steps, CFG 4, Euler, simple scheduler and denoise 1.0. Restart the test server before each run. Keep the same PyTorch attention, disabled pinned memory, disabled async offload and 1.5 GiB VRAM reserve on both sides. For stock, omit the extension's extra model paths configuration and check that the engine does not load. Keep ComfyUI-GGUF enabled. Compare decoded RGB arrays, since PNG metadata can differ.
+
+We sampled Windows GPU engine counters roughly every 1.3 seconds, excluding the test process, System, dwm and csrss. We rejected runs when other applications reached 2% combined usage in any sample. The highest accepted sample was 1.21%. Sampling can miss short bursts. A separate idle ComfyUI server remained open throughout.
+
+These ratios apply to these two inputs and this memory configuration. During sampling in the text-only test, shared GPU memory snapshots showed about 1.96 GiB for stock and 0.24 GiB for Beta 9. Memory pressure may have amplified the difference. These snapshots are not peaks. The two exact matches do not establish parity for all inputs. Private reference material is excluded.
+
 ## Radeon reference edits with Chrome minimized and visible, v0.3.0-beta.9
 
 Beta 9 uses FP32 HIP matrix multiplication in the Qwen3-VL encoder, vectorized BF16 rounding in WMMA attention, two staging buffers for reference transfers and concurrent weight read-ahead. See [requirements and switches](PLATFORMS.md#beta-9-reference-edits).

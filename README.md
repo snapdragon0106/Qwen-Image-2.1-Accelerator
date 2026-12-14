@@ -4,6 +4,8 @@
 
 A ComfyUI extension for Qwen Image 2.1 GGUF generation and reference editing. It accelerates Q4_K, Q6_K and Q8_0 decoding with HIP, reads BF16 weights directly, manages VRAM between stages and reuses visual features when you edit the same image again. It keeps your sampling steps, resolution and model files intact.
 
+**Beta 9 vs. stock ComfyUI-GGUF with Q8_0** — On one RX 9060 XT 16 GB, text-to-image ran **9.98×** faster and reference editing **9.75×** faster. Decoded RGB pixels matched exactly in both pairs. [One timed run per configuration, settings and limitations](BENCHMARKS.md#beta-9-vs-stock-comfyui-gguf-with-q8_0).
+
 **Beta · tested on Windows 11 with a Radeon RX 9060 XT 16 GB.** This is an independent project. [NVIDIA CUDA, Intel XPU and Linux setup](PLATFORMS.md) is experimental. GPU generation on those targets still needs hardware testing.
 
 ## Start with a working ComfyUI setup

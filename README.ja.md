@@ -4,6 +4,8 @@
 
 画像生成と参照画像の編集に対応する ComfyUI 拡張です。Windows 11 と Radeon RX 9060 XT 16GB で検証したベータ版です。[NVIDIA CUDA・Intel XPU・Linux の導入手順](PLATFORMS.md)も用意しました。これらの環境でのGPU生成は実機未検証です。
 
+**Beta 9 と拡張なしの ComfyUI-GGUF の比較**　RX 9060 XT 16GB で Q8_0 を使用したところ、プロンプトのみで **9.98倍**、参照画像ありで **9.75倍** の速度でした。どちらも全画素の RGB 値が一致しました。[各条件1回の計測結果と検証条件](BENCHMARKS.md#beta-9-vs-stock-comfyui-gguf-with-q8_0)
+
 ComfyUI の Python 環境で `python launch.py --device cuda --probe` または `python launch.py --device xpu --probe` を実行すると、モデルなしでデバイスと演算を確認できます。Linux では `./start-linux.sh --probe` で確認し、`./start-linux.sh` で起動します。ComfyUI が隣のフォルダーにない場合は環境変数 `COMFYUI_DIR` に絶対パスを指定してください。
 
 1. ComfyUI と ComfyUI-GGUF で Qwen Image 2.1 が生成できる環境を用意します。モデルは同梱していません。拡張のフォルダー名は `custom_nodes/ComfyUI-GGUF` にします。

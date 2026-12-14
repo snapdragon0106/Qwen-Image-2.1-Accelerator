@@ -4,6 +4,8 @@
 
 这是一个支持文生图和参考图编辑的 ComfyUI 扩展。测试版已在 Windows 11 和 Radeon RX 9060 XT 16 GB 上验证。[NVIDIA CUDA、Intel XPU 和 Linux 支持](PLATFORMS.md)处于实验阶段，尚未在这些环境中验证 GPU 图像生成。
 
+**Beta 9 与未安装本扩展的 ComfyUI-GGUF 对比**　在一张 RX 9060 XT 16 GB 上使用 Q8_0 时，文生图和参考图编辑的速度分别为原来的 **9.98 倍**和 **9.75 倍**。两组输出的每个像素的 RGB 值均完全一致。[每种配置各计时一次，详见测试条件与局限](BENCHMARKS.md#beta-9-vs-stock-comfyui-gguf-with-q8_0)。
+
 在 ComfyUI 的 Python 环境中运行 `python launch.py --device cuda --probe` 或 `python launch.py --device xpu --probe` 即可检查设备和解码结果。Linux 用户可以运行 `./start-linux.sh --probe` 进行检查，再运行 `./start-linux.sh` 启动。
 
 1. 确保现有的 ComfyUI 和 ComfyUI-GGUF 能运行 Qwen Image 2.1。扩展目录应为 `custom_nodes/ComfyUI-GGUF`。请自行准备模型。
