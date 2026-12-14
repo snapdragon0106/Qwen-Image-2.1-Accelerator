@@ -47,7 +47,7 @@ python tools/benchmark.py --comfy ../ComfyUI --workflows workflows --out metrics
 
 Set MODEL to the GGUF file first. The checker also accepts `cuda:0`, `xpu:0` and `cpu`. Choose float16, bfloat16 or float32 to match the workflow. The [benchmark guide](BENCHMARKS.md) explains how to supply an input and compare RGB pixels. The GPU portable path splits large weight tensors into tiles of up to 32,768 blocks to bound temporary allocations. Full output and verification buffers still need memory. If a live comparison fails, the affected operation returns to the original GGUF path. Decoder checks do not guarantee end-to-end equivalence on a different GPU.
 
-[Report results](https://github.com/snapdragon0106/qwen-image-21-radeon/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
+[Report results](https://github.com/snapdragon0106/Qwen-Image-2.1-Accelerator/issues/new/choose) with your GPU, driver, OS, PyTorch build, decoder log, paired timings and RGB difference count. Do not upload personal images or raw histories.
 
 ## Beta 9 reference edits
 
