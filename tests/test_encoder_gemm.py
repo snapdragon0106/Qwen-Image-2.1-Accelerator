@@ -11,12 +11,14 @@ from extensions.qwen21.reference import ReferenceOps
 
 class EncoderTests(unittest.TestCase):
     def test_bounds_and_input_types(self):
+        self.assertTrue(gemm.supports((1, 1024, 4096), (12288, 4096)))
+        self.assertTrue(gemm.supports((1, 1061, 4096), (1024, 4096)))
         self.assertTrue(gemm.supports((1, 1163, 4096), (12288, 4096)))
         self.assertTrue(gemm.supports((4128, 1152), (4304, 1152)))
         for shape in (
             (2, 1163, 4096),
             (1, 1559, 4096),
-            (1, 1069, 4096),
+            (1, 1023, 4096),
             (1, 1221, 4095),
             (1, 4128, 4096),
         ):
@@ -45,6 +47,10 @@ class EncoderDeviceTests(unittest.TestCase):
     @torch.inference_mode()
     def test_text_vision_and_tails(self):
         for m, n, k in (
+            (1041, 4096, 4096),
+            (1046, 12288, 4096),
+            (1061, 1024, 4096),
+            (1069, 4096, 12288),
             (1163, 4096, 4096),
             (1221, 12288, 4096),
             (1286, 4096, 12288),

@@ -10,6 +10,7 @@ from weakref import WeakKeyDictionary, ref
 import torch
 
 from .vision_cache import _single_image
+from . import reload_cache
 
 
 LOG = logging.getLogger("qwen21")
@@ -147,7 +148,13 @@ def encode_negative(clip, tokens, encode):
         return encode()
     try:
         key = _key(clip, tokens)
-        entry = _entries.get(clip)
+        shared = reload_cache.current(clip)
+        # A changed fingerprint invalidates local entries even with the same UUID.
+        entry = _entries.get(clip) if shared is None else None
+        cross = shared.get("negative") if shared is not None else None
+        if key is not None and cross is not None and cross[0] == key[6:]:
+            entry = key, cross[1]
+            LOG.info("[Q21] Verified reloaded negative weights")
         if key is not None and entry is not None and entry[0] == key:
             result = _copy(entry[1])
             if result is not None:
@@ -161,6 +168,8 @@ def encode_negative(clip, tokens, encode):
             snapshot = _copy(result)
             if snapshot is not None and key == _key(clip, tokens):
                 _entries[clip] = key, snapshot
+                if shared is not None:
+                    shared["negative"] = key[6:], snapshot
                 LOG.info("[Q21] Negative cache stored")
         except _ERRORS:
             LOG.debug("[Q21] Negative cache unavailable")

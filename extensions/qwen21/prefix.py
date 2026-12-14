@@ -12,17 +12,24 @@ MODEL_HASH = "a69dff15ff6fa369fab5ca0d3261f8aaf19aaedd3fc66414e20a1cf7df0aa5ac"
 ATTENTION_HASH = "26ae302355066b7fe5363840268c73d937e33ec40341a0458ca8aa97493b5274"
 
 
-def eligible(q, k, v, pk, pv, heads):
+def reference_geometry(q, k, v, pk, pv, *, square_reference):
+    rows = 4096 if square_reference else 4128
     return (
-        heads == 32
-        and torch.is_inference_mode_enabled()
-        and not torch.is_autocast_enabled("cuda")
-        and q.shape == k.shape == v.shape == (1, 4128, 32, 128)
+        q.shape == k.shape == v.shape == (1, rows, 32, 128)
         and pk.ndim == 4
         and pk.shape == pv.shape
         and pk.shape[0] == 1
         and pk.shape[2:] == (32, 128)
-        and 4128 <= pk.shape[1] <= 4640
+        and rows <= pk.shape[1] <= rows + 512
+    )
+
+
+def eligible(q, k, v, pk, pv, heads, *, square_reference=False):
+    return (
+        heads == 32
+        and torch.is_inference_mode_enabled()
+        and not torch.is_autocast_enabled("cuda")
+        and reference_geometry(q, k, v, pk, pv, square_reference=square_reference)
         and all(
             t.is_cuda and t.device == q.device and t.dtype == torch.bfloat16 for t in (q, k, v, pk, pv)
         )
@@ -35,7 +42,8 @@ def joined(prefix, current):
 
 
 def pack(layouts, prefix, current):
-    if layouts.blocks is None:
+    # The join_tokens HIP kernel has a fixed 4128-token row stride.
+    if layouts.blocks is None or current.shape[1] == 4096:
         return joined(prefix, current)
     return layouts.checked_call(
         ("join", prefix.shape[1], current.shape[1]),
@@ -49,7 +57,7 @@ def wave_attention(layouts, q, k, v, pk, pv, previous):
         return previous()
     return layouts.checked_call(
         ("WMMA", q.shape[1], pk.shape[1]),
-        lambda: layouts.wave.attention(q, k, v, pk, pv),
+        lambda: layouts.wave.attention(q, k, v, pk, pv, square_reference=layouts.square_reference),
         previous,
     )
 
@@ -73,7 +81,15 @@ def replace_factory(module, layouts, installed):
                 or getattr(module, "optimized_attention", None) is not backend
                 or getattr(preferred_attention, "function", None) is not None
                 or not all(type(t) is box for t in (q, k, v))
-                or not eligible(q.peek(), k.peek(), v.peek(), prefix_k, prefix_v, heads)
+                or not eligible(
+                    q.peek(),
+                    k.peek(),
+                    v.peek(),
+                    prefix_k,
+                    prefix_v,
+                    heads,
+                    square_reference=layouts.square_reference,
+                )
             ):
                 return native(q, k, v, heads, preferred_attention=preferred_attention)
             # The original containers have a single owner. Keep the tensors for

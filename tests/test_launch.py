@@ -1,10 +1,41 @@
+import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import launch
 
 
 class LaunchTests(unittest.TestCase):
+    def test_reopen_only_the_same_local_engine(self):
+        root = Path("ComfyUI").resolve()
+        args = [
+            str(root / "main.py"),
+            "--listen",
+            "127.0.0.1",
+            "--port",
+            "8188",
+            "--extra-model-paths-config",
+            str(launch.CONFIG),
+        ]
+        self.assertTrue(launch.same_server(root, 8188, args))
+        self.assertFalse(launch.same_server(root, 8187, args))
+        self.assertFalse(launch.same_server(root, 8188, args[:-1]))
+        self.assertFalse(launch.same_server(root, 8188, args[:-1] + ["different.yaml"]))
+        self.assertFalse(launch.same_server(root, 8188, ["other.py", *args[1:]]))
+        self.assertFalse(launch.same_server(root, 8188, None))
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_reference_reuse_is_opt_in_and_child_only(self):
+        default = launch.environment("auto")
+        enabled = launch.environment("auto", reuse_reference=True)
+        for name in ("Q21_LATENT_CACHE", "Q21_NEGATIVE_CACHE", "Q21_RELOAD_CACHE"):
+            self.assertNotIn(name, default)
+            self.assertEqual(enabled[name], "1")
+            self.assertNotIn(name, os.environ)
+            with patch.dict(os.environ, {name: "0"}):
+                self.assertEqual(launch.environment("auto", reuse_reference=True)[name], "0")
+
     def test_reserve_override(self):
         for radeon in (True, False):
             cmd = launch.command(Path("ComfyUI"), 8188, radeon=radeon, reserve_vram=3.0)

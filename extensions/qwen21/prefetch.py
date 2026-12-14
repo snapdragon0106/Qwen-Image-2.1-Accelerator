@@ -4,9 +4,75 @@ from contextlib import contextmanager
 import ctypes as ct
 from threading import Thread
 import logging
+import os
 from time import perf_counter
 
 LOG = logging.getLogger("qwen21")
+WEIGHT_SIZES = {
+    "qwen-image-2.1-UC-Q8_0.gguf": 7591557920,
+    "qwen-image-2.1-step90000-Q8_0.gguf": 7687183136,
+}
+
+
+def _warm_file(path):
+    """Issue a read-only hint against the file cache while CLIP runs."""
+    try:
+        import mmap
+        import numpy as np
+
+        start = perf_counter()
+        with (
+            open(path, "rb") as handle,
+            mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as mapped,
+        ):
+            for offset in range(0, len(mapped), 256 << 20):
+                size = min(256 << 20, len(mapped) - offset)
+                address = np.frombuffer(mapped, dtype=np.uint8, count=1, offset=offset).ctypes.data
+                _send([(address, size)])
+        LOG.info("[Q21] GGUF file hint during conditioning took %.3fs", perf_counter() - start)
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        AttributeError,
+        RuntimeError,
+        BufferError,
+        MemoryError,
+    ) as exc:
+        LOG.debug("[Q21] GGUF file hint unavailable: %s", exc)
+
+
+@contextmanager
+def warm_weight(name):
+    worker = None
+    if (
+        os.name == "nt"
+        and isinstance(name, str)
+        and name in WEIGHT_SIZES
+        and os.getenv("Q21_FILE_HINT", "1") == "1"
+        and os.getenv("Q21_READ_AHEAD") != "0"
+    ):
+        try:
+            import folder_paths
+            import psutil
+
+            path = folder_paths.get_full_path("unet", name)
+            if (
+                path
+                and not path.startswith("\\\\")
+                and os.path.getsize(path) == WEIGHT_SIZES[name]
+                and psutil.virtual_memory().available >= 10 << 30
+            ):
+                task = Thread(target=_warm_file, args=(path,), name="Q21-GGUF-hint")
+                task.start()
+                worker = task
+        except (ImportError, AttributeError, OSError, RuntimeError, MemoryError, ValueError):
+            LOG.debug("[Q21] Could not schedule GGUF read-ahead")
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.join()
 
 
 class MemoryRange(ct.Structure):

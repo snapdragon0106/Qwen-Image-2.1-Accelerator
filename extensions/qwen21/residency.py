@@ -6,6 +6,7 @@ import inspect
 import logging
 import math
 import os
+from . import omni
 
 GIB = 1024**3
 LOG = logging.getLogger("qwen21")
@@ -63,7 +64,7 @@ def encoder_limit(total, external):
     return max(4 * GIB, min(7 * GIB, remaining - 3 * GIB))
 
 
-def guided_encoder_limit(patcher):
+def guided_encoder_limit(patcher, *, reuse=False, turbo=False):
     if os.getenv("Q21_ENCODER_BUDGET") == "0" or os.getenv("Q21_RESIDENT_GIB") == "0":
         return None
     try:
@@ -71,12 +72,30 @@ def guided_encoder_limit(patcher):
 
         if patcher.model_size() < 8 * GIB or patcher.is_dynamic():
             return None
-        return encoder_limit(mm.get_total_memory(patcher.load_device), external_usage(patcher))
+        total = mm.get_total_memory(patcher.load_device)
+        external = omni.with_adapter(external_usage(patcher), turbo)
+        if reuse:
+            LOG.info("[Q21] Encoder including unused head: %.1f MiB", patcher.model_size() / 2**20)
+        if reuse and can_restore_full(total, external, patcher.model_size()):
+            LOG.info("[Q21] Retaining native encoder budget for verified reference reuse")
+            return None
+        return encoder_limit(total, external)
     except (ImportError, AttributeError, TypeError, RuntimeError, ValueError):
         return None
 
 
-def model_limit(model, profiled, reference=True, *, guided=False):
+def can_restore_full(total, external, size):
+    # Exclude the unused LM head. Leave at least 3 GiB + 384 MiB for temporaries,
+    # and never raise ComfyUI's own allocation limit.
+    return (
+        15 * GIB <= total <= 17 * GIB
+        and external is not None
+        and 8900 * 2**20 <= size <= 8920 * 2**20
+        and total - external >= 11776 * 2**20
+    )
+
+
+def model_limit(model, profiled, reference=True, *, guided=False, turbo=False):
     setting = os.getenv("Q21_RESIDENT_GIB", "auto")
     if setting == "0" or (setting == "auto" and not profiled):
         return None
@@ -91,7 +110,7 @@ def model_limit(model, profiled, reference=True, *, guided=False):
             or model.forced_hooks
             or model.current_hooks
             or model.weight_wrapper_patches
-            or model.injections
+            or (not omni.verified_injection(model) if turbo else bool(model.injections))
             or tuple(inspect.signature(model.partially_load).parameters)
             != ("device_to", "extra_memory", "force_patch_weights")
         ):
@@ -99,7 +118,9 @@ def model_limit(model, profiled, reference=True, *, guided=False):
         total, size = mm.get_total_memory(model.load_device), model.model_size()
         external = None
         if profiled and setting == "auto" and 15 * GIB <= total <= 17 * GIB and size >= 6 * GIB:
-            external = external_usage(model)
+            external = omni.with_adapter(external_usage(model), turbo)
+            if turbo:
+                LOG.info("[Q21] Reserved 768 MiB for 224 Omni bypass adapters and scratch")
         return choose_limit(
             setting, total, size, profiled, external=external, reference=reference, guided=guided
         )
@@ -158,7 +179,8 @@ def prefix_bytes(base, args):
     """Recognize the stock sampler's two single-image conditioning lists."""
     import torch
 
-    if len(args) != 8 or args[2] <= 1 or args[3:5] != ("euler", "simple"):
+    sampler = "er_sde" if omni.ACTIVE.get() == "standard" else "euler"
+    if len(args) != 8 or args[2] <= 1 or args[3:5] != (sampler, "simple"):
         return None
     if base.get_dtype_inference() is not torch.bfloat16:
         return None

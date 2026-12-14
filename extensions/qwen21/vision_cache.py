@@ -8,6 +8,7 @@ from threading import get_ident
 from weakref import WeakKeyDictionary, ref
 
 import torch
+from . import reload_cache
 
 
 LOG = logging.getLogger("qwen21")
@@ -117,7 +118,16 @@ def cached_vision(clip, tokens):
             torch.device(device),
             digest,
         )
-        entry = _entries.get(model)
+        shared = reload_cache.current(clip)
+        # A changed fingerprint invalidates local entries even with the same UUID.
+        entry = _entries.get(model) if shared is None else None
+        cross = shared.get("vision") if shared is not None else None
+        if cross is not None and cross[0] == key[3:]:
+            entry = key, cross[1]
+            # The negative branch may be reusing a snapshot just computed by
+            # the positive branch in the same request, before any reload.
+            if model not in _entries:
+                LOG.info("[Q21] Verified reloaded vision weights")
         if entry is not None and entry[0] == key:
             try:
                 restored = _restore(entry[1])
@@ -143,6 +153,9 @@ def cached_vision(clip, tokens):
         yield
         if pending is not None and tf.visual is visual and clip.patcher.patches_uuid == revision:
             _entries[model] = pending
+            shared = reload_cache.current(clip)
+            if shared is not None:
+                shared["vision"] = pending[0][3:], pending[1]
     finally:
         if vars(tf).get("preprocess_embed") is preprocess_embed:
             del tf.preprocess_embed

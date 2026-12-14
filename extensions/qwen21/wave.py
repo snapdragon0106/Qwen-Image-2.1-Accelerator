@@ -8,6 +8,7 @@ import os
 import torch
 
 from .hip import CSTR, P_PTR, PTR, UINT, _bind, _check, _compile, _library
+from .prefix import reference_geometry
 
 LOG = logging.getLogger("qwen21")
 PROJECTIONS = {(4096, 4096), (12288, 4096), (4096, 12288)}
@@ -81,30 +82,44 @@ class Wave:
         n, k = shape
         with torch.cuda.device(self.device):
             out = torch.empty((k, n), device=self.device, dtype=torch.bfloat16)
-            self._run(self.tile, k // 32, n // 256, 256, data, out)
+            self._run(self.tile, n // 256, k // 32, 256, data, out)
             return out.t()
 
-    def attention(self, q, k, v, pk, pv):
+    def attention(self, q, k, v, pk, pv, *, square_reference=False):
         if not (
             torch.is_inference_mode_enabled()
             and not torch.is_autocast_enabled("cuda")
-            and q.shape == k.shape == v.shape == (1, 4128, 32, 128)
-            and pk.ndim == 4
-            and pk.shape == pv.shape
-            and pk.shape[0] == 1
-            and pk.shape[2:] == (32, 128)
-            and 4128 <= pk.shape[1] <= 4640
+            and reference_geometry(q, k, v, pk, pv, square_reference=square_reference)
             and all(self._valid(t, torch.bfloat16, 16) for t in (q, k, v, pk, pv))
         ):
             raise ValueError("Unsupported WMMA attention input")
-        tokens = pk.shape[1] + 4128
+        return self._attention(q, k, v, pk, pv, pk.shape[1])
+
+    def text_attention(self, q, k, v):
+        # Text-only ComfyUI attention supplies the complete K/V sequence.
+        if not (
+            torch.is_inference_mode_enabled()
+            and not torch.is_autocast_enabled("cuda")
+            and q.shape == (1, 4096, 4096)
+            and k.ndim == 3
+            and k.shape == v.shape
+            and k.shape[0] == 1
+            and k.shape[2] == 4096
+            and 4096 <= k.shape[1] <= 4608
+            and all(self._valid(t, torch.bfloat16, 16) for t in (q, k, v))
+        ):
+            raise ValueError("Unsupported text attention input")
+        return self._attention(q, k, v, k, v, 0)
+
+    def _attention(self, q, k, v, pk, pv, prefix):
+        tokens = prefix + k.shape[1]
         tiles = (tokens + 15) // 16
         with torch.cuda.device(self.device):
             keys = q.new_empty((32, tiles, 16, 128))
             values = torch.empty_like(keys)
-            self._run(self.pack, tiles, 32, 256, pk, pv, k, v, keys, values, pk.shape[1])
+            self._run(self.pack, tiles, 32, 256, pk, pv, k, v, keys, values, prefix, tokens)
             out = torch.empty_like(q)
-            self._run(self.attend, 4128 // 16, 32, 32, q, keys, values, out, tokens)
+            self._run(self.attend, q.shape[1] // 16, 32, 32, q, keys, values, out, tokens)
             return out.flatten(2)
 
 

@@ -88,7 +88,7 @@ def command(
     return cmd
 
 
-def environment(backend):
+def environment(backend, *, reuse_reference=False):
     env = os.environ.copy()
     exe = Path(sys.executable).parent
     env.update(
@@ -96,6 +96,11 @@ def environment(backend):
         PYTHONUTF8="1",
         PATH=os.pathsep.join([str(exe), str(exe / "Scripts"), env.get("PATH", "")]),
     )
+    if reuse_reference:
+        # Local to the child. Keep explicit per-cache opt-outs intact.
+        env.setdefault("Q21_LATENT_CACHE", "1")
+        env.setdefault("Q21_NEGATIVE_CACHE", "1")
+        env.setdefault("Q21_RELOAD_CACHE", "1")
     return env
 
 
@@ -110,6 +115,44 @@ def check_install(comfy):
     for path in required:
         if not path.is_file():
             raise FileNotFoundError(f"必要なファイルが見つかりません {path}")
+
+
+def same_server(comfy, port, argv):
+    if not isinstance(argv, list) or not argv or argv[0] != str(comfy / "main.py"):
+        return False
+    for flag, value in (
+        ("--listen", "127.0.0.1"),
+        ("--port", str(port)),
+        ("--extra-model-paths-config", str(CONFIG)),
+    ):
+        if argv.count(flag) != 1 or argv[argv.index(flag) + 1 : argv.index(flag) + 2] != [value]:
+            return False
+    return True
+
+
+def reopen(comfy, port, browser):
+    import http.client
+    import json
+    import webbrowser
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        connection.request("GET", "/system_stats")
+        response = connection.getresponse()
+        if response.status != 200:
+            return False
+        argv = json.loads(response.read(262144))["system"]["argv"]
+        if not same_server(comfy, port, argv):
+            return False
+    except (http.client.HTTPException, KeyError, OSError, TypeError, ValueError):
+        return False
+    finally:
+        connection.close()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"同じ推論エンジンが起動済みです。起動中の設定を維持します。 {url}", flush=True)
+    if browser:
+        webbrowser.open(url)
+    return True
 
 
 def main():
@@ -127,12 +170,23 @@ def main():
         help="Check hardware and decode synthetic weights without ComfyUI",
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--persist-history",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Windows のローカルユーザー領域にポート別の履歴を保存します",
+    )
     parser.add_argument("--port", type=int, default=8188)
     parser.add_argument("--reserve-vram", type=float, help="GiB to reserve for other applications")
     parser.add_argument("--backend", choices=("auto", "hip", "portable"), default="auto")
     parser.add_argument("--radeon", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--keep-negative", action="store_true")
+    parser.add_argument(
+        "--reuse-reference",
+        action="store_true",
+        help="個人用の連続編集で、検証済みの参照画像と負の条件をメモリ内で再利用します",
+    )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
@@ -172,7 +226,22 @@ def main():
         cpu=detected == "cpu",
         reserve_vram=args.reserve_vram,
     )
-    env = environment(args.backend)
+    reuse = args.reuse_reference and not args.keep_negative
+    env = environment(args.backend, reuse_reference=reuse)
+    if args.persist_history:
+        if not os.getenv("LOCALAPPDATA"):
+            parser.error("--persist-history requires LOCALAPPDATA")
+        folder = Path(os.environ["LOCALAPPDATA"]) / "QwenImage"
+        env["Q21_HISTORY_PATH"] = str(folder / f"history-{args.port}.sqlite3")
+        print("[Q21] Local job history requested", flush=True)
+    if args.reuse_reference and args.keep_negative:
+        print("[Q21] --keep-negative を優先し、参照画像の再利用を無効にしました", flush=True)
+    if reuse:
+        print(
+            f"[Q21] Reference reuse requested: latent={env['Q21_LATENT_CACHE']}, "
+            f"negative={env['Q21_NEGATIVE_CACHE']}, reload={env['Q21_RELOAD_CACHE']}",
+            flush=True,
+        )
     if args.keep_negative:
         env["Q21_KEEP_NEGATIVE"] = "1"
     print(f"Qwen Image 2.1 / PyTorch {torch_version} / {args.backend}", flush=True)
@@ -181,6 +250,8 @@ def main():
         return 0
     with socket.socket() as sock:
         if sock.connect_ex(("127.0.0.1", args.port)) == 0:
+            if reopen(comfy, args.port, not args.no_browser):
+                return 0
             raise SystemExit(
                 f"ポート {args.port} は使用中です。既存のComfyUIを終了してから起動してください。"
             )

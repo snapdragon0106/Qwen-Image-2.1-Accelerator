@@ -117,14 +117,34 @@ class ReferenceTests(unittest.TestCase):
     def test_large_reference_schedule_boundaries(self):
         weight = torch.empty(4096, 4096, device="meta")
         with patch.object(ref, "_fp32", return_value=True):
-            for rows in (769, 1069, 1070, 1163, 1202, 1280, 1281, 1286, 1408, 1558, 1559):
+            for rows in (
+                769,
+                1023,
+                1024,
+                1061,
+                1069,
+                1070,
+                1163,
+                1202,
+                1280,
+                1281,
+                1286,
+                1408,
+                1558,
+                1559,
+            ):
                 with self.subTest(rows=rows):
                     x = torch.empty(1, rows, 4096, device="meta")
                     ops = ref.ReferenceOps()
                     with patch.object(ops.layouts, "checked_call") as checked, ops:
                         F.linear(x, weight)
-                    self.assertEqual(checked.called, 1070 <= rows <= 1558)
-                    if checked.called:
+                    self.assertEqual(checked.called, 1024 <= rows <= 1558)
+                    if 1024 <= rows < 1070:
+                        self.assertEqual(checked.call_args.args[0][0], "FP32")
+                        with patch.object(ops.layouts, "checked_call") as fallback:
+                            checked.call_args.args[2]()
+                        fallback.assert_not_called()
+                    elif checked.called:
                         with patch.object(F, "linear", wraps=F.linear) as linear:
                             ref.tiled(x, weight)
                         self.assertEqual(linear.call_count, 8)

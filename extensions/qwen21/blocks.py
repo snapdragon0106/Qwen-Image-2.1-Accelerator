@@ -1,4 +1,4 @@
-"""Checked Radeon operators for Q8_0 reference sampling."""
+"""Checked Radeon operators for Q8_0 sampling."""
 
 from contextlib import contextmanager
 import ctypes as ct
@@ -13,7 +13,7 @@ from .hip import CSTR, P_PTR, PTR, UINT, _bind, _check, _compile, _library
 from .prefix import verified_module
 
 LOG = logging.getLogger("qwen21")
-GATE_SHAPE = (1, 4128, 12288)
+GATE_SHAPES = ((1, 4096, 12288), (1, 4128, 12288))
 
 
 class _Program:
@@ -98,7 +98,7 @@ class Kernels:
             return self._run(self.program.combine, result, prefix, current, result, count)
 
     def gate(self, gate, up):
-        if not (self._valid(gate) and self._valid(up) and gate.shape == up.shape == GATE_SHAPE):
+        if not (self._valid(gate) and self._valid(up) and gate.shape == up.shape in GATE_SHAPES):
             raise ValueError("Unsupported SwiGLU layout")
         with torch.cuda.device(self.device):
             result = torch.empty_like(gate)
@@ -108,7 +108,7 @@ class Kernels:
 def _forward(layouts, module, original, x):
     if not (
         type(x) is torch.Tensor
-        and x.shape == (1, 4128, 4096)
+        and x.shape == (1, layouts.image_tokens, 4096)
         and x.is_cuda
         and x.dtype is torch.bfloat16
         and torch.is_inference_mode_enabled()

@@ -7,6 +7,29 @@ from extensions.qwen21 import prefetch
 
 
 class PrefetchTests(unittest.TestCase):
+    def test_file_hint_uses_mapping_without_writing(self):
+        from pathlib import Path
+
+        p = Path(__file__)
+        before = p.read_bytes()
+        with patch.object(prefetch, "_send") as send:
+            prefetch._warm_file(p)
+            self.assertEqual(send.call_count, 1)
+            address, size = send.call_args.args[0][0]
+            self.assertTrue(address)
+            self.assertEqual(size, len(before))
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_unrelated_or_disabled_file_hint_never_starts_worker(self):
+        with patch.object(prefetch, "Thread") as worker:
+            for name in (None, "different.gguf", "../qwen-image-2.1-UC-Q8_0.gguf"):
+                with prefetch.warm_weight(name):
+                    pass
+            with patch.dict(prefetch.os.environ, {"Q21_FILE_HINT": "0"}):
+                with prefetch.warm_weight("qwen-image-2.1-UC-Q8_0.gguf"):
+                    pass
+            worker.assert_not_called()
+
     def test_only_large_cpu_storages_once(self):
         data = torch.empty(2**20, dtype=torch.uint8)
         tiny = torch.zeros(100, dtype=torch.uint8)

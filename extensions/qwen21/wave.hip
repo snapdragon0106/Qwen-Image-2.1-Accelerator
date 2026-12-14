@@ -15,12 +15,14 @@ __device__ inline short to_bf(float v) {
 }
 
 extern "C" __global__ void q8_tile(const word* src, words* out) {
+    // Adjacent workgroups now write consecutive channels of the same
+    // transposed output rows. Keep each workgroup's arithmetic unchanged.
     __shared__ unsigned tile[256][17];
     const unsigned id = threadIdx.x;
     #pragma unroll
     for (unsigned i = 0; i < 256; i += 16) {
         unsigned row = (id >> 4) + i;
-        unsigned block = (blockIdx.y * 256 + row) * gridDim.x + blockIdx.x;
+        unsigned block = (blockIdx.x * 256 + row) * gridDim.y + blockIdx.y;
         const word* p = src + block * 17;
         fp16 scale = __builtin_bit_cast(fp16, p[0]);
         word pair = p[1 + id % 16];
@@ -39,8 +41,8 @@ extern "C" __global__ void q8_tile(const word* src, words* out) {
             a[i] = v;
             b[i] = v >> 16;
         }
-        unsigned stride = gridDim.y * 32;
-        unsigned index = (blockIdx.x * 32 + 2 * high) * stride + blockIdx.y * 32 + low;
+        unsigned stride = gridDim.x * 32;
+        unsigned index = (blockIdx.y * 32 + 2 * high) * stride + blockIdx.x * 32 + low;
         out[index] = a;
         out[index + stride] = b;
     }
@@ -49,13 +51,13 @@ extern "C" __global__ void q8_tile(const word* src, words* out) {
 // One 16-token tile per workgroup. K and V need different WMMA lane orders.
 // Fill the last tile with zeros. Attention masks the extra keys before softmax.
 extern "C" __global__ void pack_kv(const i8* pk, const i8* pv, const i8* k, const i8* v,
-                                   i8* keys, i8* values, unsigned count) {
+                                   i8* keys, i8* values, unsigned count, unsigned tokens) {
     __shared__ i8 tile[16][17];
     unsigned id = threadIdx.x, row = id / 16, col = id % 16;
     unsigned token = blockIdx.x * 16 + row;
     unsigned offset = (blockIdx.y * gridDim.x + blockIdx.x) * 256;
     i8 key = {}, value = {};
-    if (token < count + 4128) {
+    if (token < tokens) {
         bool prefix = token < count;
         unsigned index = ((prefix ? token : token - count) * 32 + blockIdx.y) * 16 + col;
         key = prefix ? pk[index] : k[index];

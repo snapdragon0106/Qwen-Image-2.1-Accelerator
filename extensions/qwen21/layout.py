@@ -81,11 +81,17 @@ class Layouts:
         self.target = None
         self.blocks = None
         self.wave = None
+        self.text_wave = False
+        self.square_reference = False
         self.tiled = False
         self.wave_gemm = os.getenv("Q21_WAVE_GEMM", "1") == "1"
         self.wave_attention = os.getenv("Q21_WAVE_ATTN", "1") == "1"
         self.applied = False
         self.transpose = os.getenv("Q21_TRANSPOSE") != "0"
+
+    @property
+    def image_tokens(self):
+        return 4096 if self.text_wave or self.square_reference else 4128
 
     def checked_call(self, key, fast, base):
         """Check real operator outputs byte for byte once for each shape per sample."""
@@ -135,9 +141,23 @@ class Layouts:
             or not torch.is_inference_mode_enabled()
         ):
             return base()
-        return self.checked_call(
-            ("KV", k.shape[1]), partial(packed_attention, fn, q, k, v, heads, kwargs), base
-        )
+
+        def previous():
+            return self.checked_call(
+                ("KV", k.shape[1]), partial(packed_attention, fn, q, k, v, heads, kwargs), base
+            )
+
+        if (
+            self.text_wave
+            and self.wave is not None
+            and self.wave_attention
+            and not kwargs.get("skip_output_reshape")
+            and kwargs.get("scale") is None
+        ):
+            return self.checked_call(
+                ("text WMMA", k.shape[1]), partial(self.wave.text_attention, q, k, v), previous
+            )
+        return previous()
 
     def transposed(self, layer, original, x, *, tiled=False):
         self.target = layer
@@ -174,7 +194,7 @@ class Layouts:
                 key, partial(self.transposed, layer, original, x), partial(original, x)
             )
 
-        if self.wave is not None and self.wave_gemm and x.shape[1] == 4128:
+        if self.wave is not None and self.wave_gemm and x.shape[1] == self.image_tokens:
             from .wave import PROJECTIONS
 
             if (

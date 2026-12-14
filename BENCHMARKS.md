@@ -8,6 +8,20 @@ Tested on Windows 11, RX 9060 XT 16 GB (gfx1200), Python 3.12, PyTorch 2.9.1+roc
 | CLIPLoader | qwen3vl_8b_int8_convrot.safetensors |
 | VAELoader | qwen_image_2.1_vae_bf16.safetensors |
 
+## Beta 14 vs Beta 13
+
+Windows 11, RX 9060 XT 16 GB, ComfyUI 0.41.0, PyTorch 2.9.1+rocm7.2.1, Omni step 90000 Q8_0, 1024×1024, seed 20261017, 1.5 GiB VRAM reserve. Run each linked README workflow in a fresh server with `--reuse-reference`. Measure execution start through successful save, excluding server startup. Use the same reference and graph in both runs. The edit changed a teapot from red to blue. The private input is not bundled.
+
+| Workflow | Beta 13 seconds | Beta 14 seconds | Time saved | RGB pixels changed |
+|---|---:|---:|---:|---:|
+| Standard edit, 35 steps, er_sde / simple, CFG 5 | 273.032 | 177.539 | 35.0% | 0 |
+| Turbo edit, 8 steps, Euler / simple, CFG 1 | 123.029 | 103.546 | 15.8% | 0 |
+| Turbo text, 4 steps, Euler / simple, CFG 1 | 33.058, 32.853 | 30.956, 32.501 | 3.7% mean | 0 in both pairs |
+
+Each edit ran once per version. Text ran twice in opposite orders. A second idle ComfyUI server retained some VRAM and background rendering varied. On the standard edit, sampling including model loading went from 242.933 to 147.652 seconds. Comparisons use the local Beta 13 build. Beta 13 has no public release. To isolate the new paths on Beta 14, disable both `Q21_SQUARE_REFERENCE=0` and `Q21_TURBO_LAYOUT=0`. This is a diagnostic approximation. The older stock comparison below uses a different model and workflow.
+
+
+
 ## Run your own test
 
 Place your own reference at `ComfyUI/input/qwen_edit_example_teapot.png`. The sample prompts describe a teapot. For different inputs, edit both API workflow files in workflows before running either mode. Use the same ComfyUI Python environment for both. Run the following from the repository root with other GPU jobs idle.

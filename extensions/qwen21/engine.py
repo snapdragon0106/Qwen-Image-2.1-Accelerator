@@ -9,11 +9,13 @@ import logging
 import os
 from pathlib import Path
 from time import perf_counter
+from . import omni
 
 LOG = logging.getLogger("qwen21")
 ENCODE = "TextEncodeQwenImage21"
 DIRECT_CFG = ContextVar("qwen21_direct_cfg", default=None)
 HAS_REFERENCE = ContextVar("qwen21_has_reference", default=True)
+TEXT_WEIGHT = ContextVar("qwen21_text_weight", default=None)
 ALLOWED = {
     "UnetLoaderGGUF",
     "CLIPLoader",
@@ -203,6 +205,22 @@ def _kind(tensor):
     return getattr(getattr(tensor, "tensor_type", None), "name", None)
 
 
+def text_wave_eligible(diffusion, args):
+    """Restrict the text path to the tested single 1024-square Q8_0 sampler."""
+    if os.getenv("Q21_TEXT_WAVE", "1") != "1" or len(args) != 8:
+        return False
+    try:
+        blocks = diffusion.transformer_blocks
+        return (
+            args[7]["samples"].shape == (1, 64, 64, 64)
+            and len(blocks) == 32
+            and diffusion.inner_dim == 4096
+            and all(_kind(b.attn.to_q.weight) == "Q8_0" for b in blocks)
+        )
+    except (AttributeError, KeyError, IndexError, TypeError):
+        return False
+
+
 @contextmanager
 def scoped_weights(diffusion, decode, layouts=None):
     """Patch only this model for one sample, even if the user cancels."""
@@ -329,6 +347,30 @@ class Dispatch:
         return result
 
 
+def sampler_layouts(profiled, route, reference, model, diffusion, args):
+    if not profiled:
+        return None
+    from .layout import Layouts
+
+    square = text_wave_eligible(diffusion, args)
+    if route == "turbo":
+        # Keep every bypass hook on Linear.forward. Only optimize the inner
+        # GGUF calculation on the verified, single-manager 224-adapter graph.
+        if not square or os.getenv("Q21_TURBO_LAYOUT", "1") != "1" or not omni.verified_injection(model):
+            return None
+    layouts = Layouts()
+    layouts.text_wave = not reference and square
+    layouts.square_reference = (
+        reference
+        and square
+        and route in ("standard", "turbo")
+        and os.getenv("Q21_SQUARE_REFERENCE", "1") == "1"
+    )
+    if layouts.square_reference or route == "turbo":
+        LOG.info("[Q21] Omni %s: checked layouts, square reference=%s", route, layouts.square_reference)
+    return layouts
+
+
 def install():
     import execution
     import nodes
@@ -346,32 +388,38 @@ def install():
             or getattr(model, "patches", None)
         ):
             return original(model, *args, **kwargs)
-        from .layout import Layouts, supported, tune_sampler
+        from .layout import supported, tune_sampler
         from .residency import limit_weights, model_limit, sampling_budget
 
         start = perf_counter()
         cfg = DIRECT_CFG.get()
         profiled = cfg is not None and supported(model.load_device)
-        layouts = Layouts() if profiled else None
+        route = omni.ACTIVE.get()
+        turbo = route == "turbo"
+        reference = HAS_REFERENCE.get()
+        layouts = sampler_layouts(profiled, route, reference, model, diffusion, args)
         from . import prefetch
 
-        read_ahead = layouts is not None and os.getenv("Q21_READ_AHEAD") != "0"
+        read_ahead = profiled and os.getenv("Q21_READ_AHEAD") != "0"
         dispatch = Dispatch(layouts)
         guided = cfg not in (None, 1)
-        reference = HAS_REFERENCE.get()
-        limit = model_limit(model, profiled, reference, guided=guided)
+        limit = model_limit(model, profiled, reference, guided=guided, turbo=turbo)
         host_args = args if profiled and reference and guided else ()
-        overlap = read_ahead and bool(host_args) and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
+        turbo_upload = turbo and layouts is not None and reference
+        overlap = (
+            read_ahead and (bool(host_args) or turbo_upload) and os.getenv("Q21_UPLOAD_HINT", "1") == "1"
+        )
+        square_blocks = bool(layouts and (layouts.text_wave or layouts.square_reference))
         if read_ahead and not overlap:
             prefetch.request(diffusion)
         with (
             sampling_budget(model, limit, host_args) as budget,
-            prefetch.upload_hint(diffusion, overlap and budget != limit),
+            prefetch.upload_hint(diffusion, overlap and (budget != limit or turbo_upload)),
             limit_weights(model, budget),
             scoped_weights(diffusion, dispatch, layouts),
-            tune_sampler(model, layouts, reference=reference, blocks=budget != limit),
+            tune_sampler(model, layouts, reference=reference, blocks=budget != limit or square_blocks),
         ):
-            if overlap and budget == limit:
+            if overlap and budget == limit and not turbo_upload:
                 prefetch.request(diffusion)
             output = original(model, *args, **kwargs)
         LOG.info("[Q21] %d accelerated calls via %s", dispatch.calls, sorted(dispatch.backends))
@@ -394,6 +442,10 @@ def install():
             outputs = kwargs.get("execute_outputs", args[2] if len(args) > 2 else None)
             graph = execution_graph(prompt, outputs)
             cfg = direct_cfg(graph)
+            profile = omni.verified_route(graph, nodes.NODE_CLASS_MAPPINGS) if cfg is None else None
+            if profile:
+                cfg = 1 if profile == "turbo" else 5
+                LOG.info("[Q21] Omni %s: verified sampler path", profile)
             # ComfyUI trusts a previous is_changed value on resubmitted nodes.
             # Recompute our fingerprint if guidance or output roots changed.
             stale = {
@@ -407,6 +459,14 @@ def install():
             reference = HAS_REFERENCE.set(
                 any(node.get("class_type") == "LoadImage" for node in graph.values())
             )
+            name = None
+            if profile and not HAS_REFERENCE.get():
+                name = omni.MODEL
+            elif cfg is not None and not HAS_REFERENCE.get():
+                sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
+                name = graph[sampler["inputs"]["model"][0]]["inputs"].get("unet_name")
+            weight = TEXT_WEIGHT.set(name)
+            route_token = omni.ACTIVE.set(profile)
             start = perf_counter()
             try:
                 result = execute(self, prompt, *args, **kwargs)
@@ -414,6 +474,8 @@ def install():
                     LOG.info("[Q21] Workflow CFG=%g took %.3fs", cfg, perf_counter() - start)
                 return result
             finally:
+                omni.ACTIVE.reset(route_token)
+                TEXT_WEIGHT.reset(weight)
                 HAS_REFERENCE.reset(reference)
                 DIRECT_CFG.reset(token)
 
@@ -427,6 +489,8 @@ def install():
             def execute(cls, clip, prompt, negative_prompt, vae=None, resolution=1024, images=None):
                 from .layout import supported
                 from .residency import guided_encoder_limit, limit_weights
+                from .reload_cache import current, share_results
+                from .prefetch import warm_weight
 
                 cfg = DIRECT_CFG.get()
                 device = getattr(getattr(clip, "patcher", None), "load_device", None)
@@ -436,15 +500,22 @@ def install():
                     LOG.info(
                         "[Q21] Direct CFG=%g, encoding %s", cfg, "positive only" if cfg == 1 else "both"
                     )
-                    with stage_models(mm, clip, has_images=bool(images)) as active:
+                    with (
+                        stage_models(mm, clip, has_images=bool(images)) as active,
+                        share_results(clip, vae if active else None, images, resolution),
+                        warm_weight(TEXT_WEIGHT.get() if active and not images else None),
+                    ):
                         before_encode = None
                         if active and images and vae is not None:
+                            from .latent_cache import reference_vae
                             from .staging import release_vae
 
                             before_encode = partial(release_vae, mm, clip, vae)
+                            vae = reference_vae(vae, images)
+                        turbo = omni.ACTIVE.get() == "turbo"
                         budget = (
-                            guided_encoder_limit(clip.patcher)
-                            if active and images and cfg != 1
+                            guided_encoder_limit(clip.patcher, reuse=bool(current(clip)), turbo=turbo)
+                            if active and images and (cfg != 1 or turbo)
                             else None
                         )
                         with limit_weights(getattr(clip, "patcher", None), budget, label="Encoder"):
@@ -468,4 +539,4 @@ def install():
         execution.PromptExecutor.execute = run
         nodes.NODE_CLASS_MAPPINGS[ENCODE] = QwenEncoder
         LOG.info("[Q21] Direct guidance optimization enabled")
-    LOG.info("[Q21] Engine loaded; backend=%s; Beta 9", os.environ.get("Q21_BACKEND", "auto"))
+    LOG.info("[Q21] Engine loaded; backend=%s; Beta 14", os.environ.get("Q21_BACKEND", "auto"))
